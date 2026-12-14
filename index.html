@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mikra Fotos</title>
+<meta name="description" content="Herramienta interna de Mikra para ordenar y actualizar las fotos de sus propias publicaciones en Mercado Libre.">
+<style>
+  :root { --fondo:#f1f5f9; --card:#fff; --texto:#0f172a; --suave:#64748b; --borde:#e2e8f0; --azul:#2563eb; --verde:#16a34a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--fondo); color:var(--texto); line-height:1.55; }
+  header { background:#0f172a; color:#fff; padding:40px 16px 36px; }
+  .ancho { max-width:860px; margin:0 auto; }
+  header h1 { margin:0 0 6px; font-size:30px; }
+  header p { margin:0; color:#94a3b8; font-size:16px; }
+  main { padding:24px 16px 48px; }
+  section { background:var(--card); border:1px solid var(--borde); border-radius:12px; padding:22px 24px; margin-bottom:16px; }
+  h2 { margin:0 0 10px; font-size:19px; }
+  ol, ul { margin:0; padding-left:20px; }
+  li { margin:6px 0; }
+  .pasos { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-top:6px; }
+  .paso { border:1px solid var(--borde); border-radius:10px; padding:14px; background:#f8fafc; }
+  .paso b { display:block; color:var(--azul); margin-bottom:4px; }
+  .nota { color:var(--suave); font-size:14px; }
+  footer { text-align:center; color:var(--suave); font-size:13px; padding:0 16px 32px; }
+</style>
+</head>
+<body>
+<header><div class="ancho">
+  <h1>Mikra Fotos</h1>
+  <p>Herramienta interna de Mikra para ordenar y actualizar las fotos de sus propias publicaciones en Mercado Libre.</p>
+</div></header>
+<main class="ancho">
+  <section>
+    <h2>Qué hace</h2>
+    <p>Mikra es una marca de indumentaria que vende en Mercado Libre con muchos colores y talles. Cada color necesita sus fotos en cada publicación y variante. Hacerlo a mano, una por una desde el editor, lleva mucho tiempo.</p>
+    <p>Mikra Fotos es un programa de escritorio de uso interno que muestra, para un artículo y un color, las fotos que ya tiene cada una de nuestras publicaciones, y permite pasar esas mismas fotos a otra publicación o variante nuestra.</p>
+  </section>
+  <section>
+    <h2>Cómo funciona</h2>
+    <div class="pasos">
+      <div class="paso"><b>1. Buscar</b>Se elige el artículo y el color. El programa lista nuestras publicaciones y muestra sus fotos.</div>
+      <div class="paso"><b>2. Elegir</b>Se marcan las fotos en el orden deseado (la primera es la principal).</div>
+      <div class="paso"><b>3. Revisar</b>Se elige la publicación o variante destino y se ve un resumen de qué va a cambiar.</div>
+      <div class="paso"><b>4. Confirmar</b>Recién al confirmar se actualizan las fotos de esa publicación, y se guarda cómo estaba para poder deshacerlo.</div>
+    </div>
+  </section>
+  <section>
+    <h2>Uso de la API de Mercado Libre</h2>
+    <ul>
+      <li>Solo trabaja con las publicaciones de nuestras propias cuentas de vendedor.</li>
+      <li>Lee las publicaciones para mostrar sus fotos y actualiza únicamente las fotos de la publicación elegida.</li>
+      <li>Usa fotos que ya están publicadas en nuestras cuentas; no modifica precios, stock, títulos ni otros datos.</li>
+      <li>No accede a datos de compradores ni de terceros.</li>
+      <li>Cada cambio lo confirma una persona; no hay cambios automáticos ni masivos.</li>
+    </ul>
+  </section>
+  <section>
+    <h2>Privacidad</h2>
+    <p>La herramienta la usa solo el equipo de Mikra (menos de 10 personas). No guarda datos personales: solo los números de nuestras publicaciones y las direcciones de sus fotos, y por eso no comparte información con nadie.</p>
+    <p class="nota">Contacto: a través de nuestra cuenta de vendedor en Mercado Libre.</p>
+  </section>
+</main>
+<footer>Mikra · Herramienta interna</footer>
+</body>
+</html>
