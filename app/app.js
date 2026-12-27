@@ -1,0 +1,442 @@
+"use strict";
+/* Fotos — pantalla de la app. Acá NO hay claves ni datos: todo lo da el servidor mikra-fotos con la sesión iniciada.
+   Nada llega a Mercado Libre hasta tocar Guardar y confirmar; mientras tanto el cambio vive en S.pend (queda en el teléfono). */
+const API = "https://mikra-fotos.rafaelassir.workers.dev";
+const $ = (q, e = document) => e.querySelector(q), $$ = (q, e = document) => [...e.querySelectorAll(q)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const norm = s => String(s ?? "").normalize("NFKD").replace(/[^\x00-\x7f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+const igualL = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const esperar = ms => new Promise(r => setTimeout(r, ms));
+const plural = (n, u, v) => `${n} ${n === 1 ? u : v}`;
+const mil = n => Number(n || 0).toLocaleString("es-AR");
+const TRAZO = { volver: "M15 5l-7 7 7 7", lupa: "M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4", x: "M6 6l12 12M18 6L6 18", mas: "M12 5v14M5 12h14", campana: "M6 16V11a6 6 0 0112 0v5l2 2H4zM10 21h4",
+  girar: "M20 11a8 8 0 10-2 6M20 5v6h-6", atras: "M9 7L4 12l5 5M4 12h10a5 5 0 015 5v1", ojo: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z", basura: "M5 7h14M10 4h4M7 7l1 13h8l1-13",
+  estrella: "M12 4l2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.7l5.6-.7z", izq: "M15 6l-6 6 6 6", der: "M9 6l6 6-6 6", igual: "M8 8h11v12H8zM5 16V4h11", link: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5", salir: "M14 4H5v16h9M10 12h10M17 9l3 3-3 3" };
+const ic = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${TRAZO[n]}"/></svg>`;
+const limpio = p => p.replace(/^COPIA:/, "");
+const S = { arts: [], art: null, k: "", color: "", items: new Map(), mal: new Set(), pend: new Map(), pasos: [], local: {}, blobs: {}, dueno: {}, copias: {}, subiendo: new Map(), firmas: new Map(), cambios: [], visto: 0, gen: 0, q: "" };
+
+// ── guardado en el teléfono ──
+const LS = { get: (k, d) => { try { return JSON.parse(localStorage.getItem("fotos_" + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem("fotos_" + k, JSON.stringify(v)); } catch {} }, del: k => localStorage.removeItem("fotos_" + k) };
+const DB = { p: null,
+  abrir() { return this.p ||= new Promise((ok, no) => { const r = indexedDB.open("fotos-mikra", 1); r.onupgradeneeded = () => { r.result.createObjectStore("items"); r.result.createObjectStore("firmas"); r.result.createObjectStore("arts"); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); },
+  async leer(st, ks) { try { const o = (await this.abrir()).transaction(st).objectStore(st); return await Promise.all(ks.map(k => new Promise(ok => { const r = o.get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ok(); }))); } catch { return ks.map(() => undefined); } },
+  async poner(st, pares) { try { const o = (await this.abrir()).transaction(st, "readwrite").objectStore(st); pares.forEach(([k, v]) => o.put(v, k)); } catch {} },
+  async vaciar() { try { const d = await this.abrir(); for (const s of ["items", "firmas", "arts"]) d.transaction(s, "readwrite").objectStore(s).clear(); } catch {} } };
+
+// ── servidor ──
+async function api(ruta, body, opt = {}) {
+  const tk = LS.get("sesion"); let r;
+  const h = tk ? { Authorization: "Bearer " + tk } : {}; if (body !== undefined && !opt.crudo) h["Content-Type"] = "application/json";
+  for (let i = 0; ; i++) {
+    try { r = await fetch(API + ruta, { method: body === undefined ? "GET" : "POST", headers: h, body: body === undefined ? undefined : opt.crudo ? body : JSON.stringify(body) }); break; }
+    catch (e) { if (i >= (opt.unaVez ? 0 : 2)) throw new Error("Sin conexión. Probá de nuevo."); await esperar(700 * (i + 1)); }
+  }
+  if (opt.blob && r.ok) return r.blob();
+  const d = await r.json().catch(() => ({ ok: false, error: "El servidor no contestó bien" }));
+  if (d.entrar && ruta !== "/entrar") { LS.del("sesion"); login(); throw new Error("Volvé a entrar con la clave"); }
+  if (!d.ok) throw Object.assign(new Error(d.error || "No se pudo"), { d });
+  return d;
+}
+async function tandas(cosas, n, fn) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, cosas.length) }, async () => { while (i < cosas.length) await fn(cosas[i++]); })); }
+
+function avisar(t, tipo = "") {
+  const d = document.createElement("div"); d.className = "avi " + tipo; d.textContent = t; const c = $("#avisos");
+  d.onclick = () => d.remove(); c.replaceChildren(d); setTimeout(() => d.remove(), tipo === "m" ? 6500 : 3200);
+}
+
+// ── reglas (las mismas del programa de la PC) ──
+const ORDEN = ["xxs", "xs", "s", "m", "l", "xl", "xxl", "2xl", "xxxl", "3xl", "4xl", "5xl", "unico"];
+const ordT = t => { const b = norm(t.split(" (")[0]); return /^\d+$/.test(b) ? [0, +b, b] : ORDEN.includes(b) ? [1, ORDEN.indexOf(b), b] : [2, 0, b]; };
+const cmpT = (a, b) => { const x = ordT(a), y = ordT(b); return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0); };
+const ESTADO = { paused: "pausada", closed: "finalizada", under_review: "en revisión", inactive: "inactiva" };
+function gruposDe(a, color) {
+  const sk = new Set(Object.keys(a.colores).filter(s => norm(a.colores[s]) === norm(color))), out = [];
+  for (const p of a.pubs) {
+    const gs = new Map();
+    const agregar = (talle, pics, it, vid) => {
+      const k = (vid ? "v|" : "n|") + pics.join(); let g = gs.get(k);
+      if (!g) gs.set(k, g = { cuenta: p.cuenta, rep: p.rep, color, talles: [], orig: [...pics], mlas: [], vars: vid ? {} : null, cola: false });
+      if (talle) g.talles.push(talle); if (!g.mlas.includes(it.id)) g.mlas.push(it.id); if (it.cola) g.cola = true;
+      if (vid) (g.vars[it.id] ||= []).push(vid);
+    };
+    for (const [m, sks] of Object.entries(p.mla2skus)) {
+      const it = S.items.get(m); if (!it || !sks.some(s => sk.has(s))) continue;
+      if (it.vars.length) { for (const v of it.vars) if (sk.has(v.sku)) agregar(v.talle, v.pics, it, v.id); }
+      else agregar(it.talle + (it.st && it.st !== "active" ? ` (${ESTADO[it.st] || it.st})` : ""), it.pics, it);
+    }
+    for (const g of gs.values()) { g.talles = g.talles.sort(cmpT).join(", "); g.clave = [g.cuenta, [...g.mlas].sort(), Object.values(g.vars || {}).flat().sort()].join("|"); out.push(g); }
+  }
+  return out;
+}
+const mlasDe = (a, color) => { const sk = color === "*" ? null : new Set(Object.keys(a.colores).filter(s => norm(a.colores[s]) === norm(color)));
+  return a.pubs.flatMap(p => Object.entries(p.mla2skus).filter(([, s]) => !sk || s.some(x => sk.has(x))).map(([m]) => [p.cuenta, m])); };
+function coloresDe(a) {
+  const en = new Set(a.pubs.flatMap(p => Object.values(p.mla2skus).flat())), c = new Map();
+  for (const [s, x] of Object.entries(a.colores)) if (en.has(s) && x) { const k = norm(x); const y = c.get(k) || [x, 0]; y[1] += a.stock[s] || 0; c.set(k, y); }
+  return [...c.values()].sort((x, y) => y[1] - x[1] || (norm(x[0]) < norm(y[0]) ? -1 : 1));
+}
+const fotosDe = g => { const d = S.pend.get(g.clave); return d ? d.fotos : g.orig; };
+function ponerFotos(g, f) {
+  if (igualL(f, g.orig)) S.pend.delete(g.clave);
+  else S.pend.set(g.clave, { clave: g.clave, cuenta: g.cuenta, rep: g.rep, mlas: g.mlas, vars: g.vars, talles: g.talles, color: g.color, articulo: S.art.nombre, orig: g.orig, fotos: f });
+}
+const ubicar = (l, f, pos) => { const r = l.filter(x => x !== f); if (pos == null || pos >= r.length) r.push(f); else r.splice(pos, 0, f); return r; };
+function paraCuenta(p, cta) { p = limpio(p); const c = S.copias[cta + "|" + p]; if (c) return c; const d = S.dueno[p]; return !d || d === cta ? p : "COPIA:" + p; }
+const paso = () => { S.pasos.push(JSON.stringify([...S.pend])); if (S.pasos.length > 30) S.pasos.shift(); };
+function guardarPend() { LS.set("pend", [...S.pend]); LS.set("copias", S.copias); pintarBarra(); }
+
+// ── ¿es la misma imagen? (firma de 16×16, como en la PC) ──
+async function firma(p) {
+  p = limpio(p); if (S.firmas.has(p)) return S.firmas.get(p);
+  const [g] = await DB.leer("firmas", [p]); if (g) { S.firmas.set(p, g); return g; }
+  let f = null;
+  try {
+    const b = S.blobs[p] || await api("/mini/" + p, undefined, { blob: true });
+    const im = await createImageBitmap(b), c = document.createElement("canvas"), e = Math.min(1, 160 / Math.max(im.width, im.height));
+    const w = c.width = Math.max(16, Math.round(im.width * e)), h = c.height = Math.max(16, Math.round(im.height * e)), x = c.getContext("2d", { willReadFrequently: true });
+    x.imageSmoothingQuality = "high"; x.fillStyle = "#fff"; x.fillRect(0, 0, w, h); x.drawImage(im, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data, s = [];
+    for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) {                      // promedio de cada cuadradito
+      let r = 0, v = 0, a = 0, n = 0; const x0 = Math.floor(i * w / 16), x1 = Math.max(x0 + 1, Math.floor((i + 1) * w / 16)), y0 = Math.floor(j * h / 16), y1 = Math.max(y0 + 1, Math.floor((j + 1) * h / 16));
+      for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) { const k = (yy * w + xx) * 4; r += d[k]; v += d[k + 1]; a += d[k + 2]; n++; }
+      s.push(Math.round(r / n), Math.round(v / n), Math.round(a / n));
+    }
+    f = [im.width / im.height, s]; im.close();
+    S.firmas.set(p, f); DB.poner("firmas", [[p, f]]);
+  } catch (e) {}
+  return f;
+}
+const distan = (a, b) => a[1].reduce((t, x, i) => t + Math.abs(x - b[1][i]), 0) / a[1].length;
+/** La misma foto resubida casi no cambia en NINGÚN cuadradito; otro color en la misma pose cambia mucho en unos pocos. */
+function misma(a, b) {
+  if (!a || !b || Math.abs(a[0] - b[0]) > .03 || distan(a, b) >= 2) return false;
+  for (let i = 0; i < a[1].length; i += 3) if (Math.abs(a[1][i] - b[1][i]) + Math.abs(a[1][i + 1] - b[1][i + 1]) + Math.abs(a[1][i + 2] - b[1][i + 2]) >= 30) return false;
+  return true;
+}
+/** Si en la lista ya está esa foto (aunque tenga otro número), cuál es. */
+function yaEsta(p, l) {
+  p = limpio(p); const d = l.find(x => limpio(x) === p || Object.values(S.copias).includes(p) && ["Mikra", "Chaya"].some(c => S.copias[c + "|" + p] === limpio(x))); if (d) return d;
+  const f = S.firmas.get(p); return f ? l.find(x => misma(f, S.firmas.get(limpio(x)))) : undefined;
+}
+async function firmarTodas(ps, avance) {
+  ps = [...new Set(ps.map(limpio))].filter(p => !S.firmas.has(p));
+  (await DB.leer("firmas", ps)).forEach((f, i) => f && S.firmas.set(ps[i], f));
+  ps = ps.filter(p => !S.firmas.has(p)); let n = 0, mal = 0;
+  await tandas(ps, 12, async p => { if (!await firma(p)) mal++; if (avance && ++n % 10 === 0) avance(n, ps.length); });
+  return mal;
+}
+
+// ── fotos en pantalla ──
+const mini = p => S.local[limpio(p)] || `https://http2.mlstatic.com/D_NQ_NP_${limpio(p)}-V.webp`;
+const grande = p => S.local[limpio(p)] || `https://http2.mlstatic.com/D_NQ_NP_2X_${limpio(p)}-F.webp`;
+document.addEventListener("error", e => {                                              // recién subida: ML tarda unos segundos en mostrarla
+  const i = e.target; if (i.tagName !== "IMG" || !i.src.startsWith("https://http2")) return;
+  const n = +(i.dataset.n || 0); if (n < 5) { i.dataset.n = n + 1; setTimeout(() => { i.src = i.src.split("?")[0] + "?r=" + (n + 1); }, 1500 * (n + 1)); }
+}, true);
+
+// ── leer publicaciones: lo guardado se ve ya, y se controla con ML por detrás ──
+function meter(cta, it, t) { it.t = t; S.items.set(it.id, it); for (const p of it.pics) S.dueno[p] ||= cta; for (const v of it.vars) for (const p of v.pics) S.dueno[p] ||= cta; }
+async function traer(pares, edad, avance) {
+  const falta = pares.filter(([, m]) => !S.items.has(m));
+  (await DB.leer("items", falta.map(x => x[1]))).forEach((it, i) => it && meter(falta[i][0], it, it.t));
+  const lim = Date.now() - edad, pedir = pares.filter(([, m]) => (S.items.get(m)?.t || 0) < lim), lotes = [];
+  for (const cta of ["Mikra", "Chaya"]) { const l = pedir.filter(x => x[0] === cta).map(x => x[1]); for (let i = 0; i < l.length; i += 20) lotes.push([cta, l.slice(i, i + 20)]); }
+  let n = 0; const mal = [];
+  await tandas(lotes, 6, async ([cuenta, mlas]) => {
+    try { const d = await api("/leer", { cuenta, mlas }), t = Date.now(); d.items.forEach(it => { if (it.cola) t && (it.t = 0); meter(cuenta, it, it.cola ? 0 : t); }); d.mal.forEach(m => mal.push(m)); DB.poner("items", d.items.filter(i => !i.cola).map(i => [i.id, i])); }
+    catch (e) { mal.push(...mlas); }
+    n += mlas.length; if (avance) avance(n, pedir.length);
+  });
+  mal.forEach(m => S.mal.add(m)); pedir.forEach(([, m]) => { if (!mal.includes(m)) S.mal.delete(m); });
+  return { pedidas: pedir.length, mal };
+}
+
+// ══ pantallas ══
+function login(err = "") {
+  S.art = null; cerrarHojas(); $("#barra").innerHTML = "";
+  $("#app").innerHTML = `<div class="login"><form id="fe"><img src="icon-192.png" alt=""><h1>Fotos</h1><p>Entrá con la clave de la app</p>
+    <input type="text" name="usuario" value="fotos" autocomplete="username" hidden>
+    <div class="clave"><input id="clave" type="password" autocomplete="current-password" placeholder="Clave" aria-label="Clave" required><button type="button" class="ico" data-a="verclave" aria-label="Ver la clave">${ic("ojo")}</button></div>
+    <button class="b a x">Entrar</button><div class="err" role="alert">${esc(err)}</div></form></div>`;
+  $("#fe").onsubmit = async e => {
+    e.preventDefault(); const b = $("#fe .b"), clave = $("#clave").value; b.disabled = true; b.textContent = "Entrando…"; $("#fe .err").textContent = "";
+    try { const d = await api("/entrar", { clave, equipo: navigator.userAgent.slice(0, 60) }, { unaVez: true }); LS.set("sesion", d.token); navigator.storage?.persist?.(); inicio(); }
+    catch (x) { b.disabled = false; b.textContent = "Entrar"; $("#fe .err").textContent = x.message; $("#clave").select(); }
+  };
+}
+async function inicio() {
+  S.art = null; S.k = ""; S.color = ""; S.gen++;
+  if (!S.arts.length) S.arts = LS.get("arts", []);
+  $("#app").innerHTML = `<header class="cab"><div class="fila"><h1>Fotos</h1>${btnCambios()}<button class="ico" data-a="salir" aria-label="Salir">${ic("salir")}</button></div>
+    <div class="buscar">${ic("lupa")}<input id="q" type="search" placeholder="Buscar artículo" aria-label="Buscar artículo" autocomplete="off" enterkeyhint="search" value="${esc(S.q)}"><button class="ico" data-a="borrarq" aria-label="Borrar" hidden>${ic("x")}</button></div></header><main id="res"></main>`;
+  $("#q").oninput = e => { S.q = e.target.value; pintarLista(); }; $("#q").onkeydown = e => { if (e.key === "Enter") $("#res .art")?.click(); };
+  pintarLista(); pintarBarra();
+  if (Date.now() - (S.tArts || 0) > 300000) try { const d = await api("/articulos"); S.tArts = Date.now(); if (d.arts.length) { S.arts = d.arts; LS.set("arts", d.arts); } if (!S.art) pintarLista(); } catch (e) { if (LS.get("sesion")) avisar(e.message, "m"); }
+}
+function pintarLista() {
+  const r = $("#res"); if (!r) return; const q = norm(S.q).split(" ").filter(Boolean); $(".buscar [data-a=borrarq]").hidden = !S.q;
+  const fila = a => `<button class="art" data-a="abrir" data-k="${esc(a[0])}">${a[3] ? `<img class="ph" loading="lazy" alt="" src="https://http2.mlstatic.com/D_NQ_NP_${a[3]}-T.webp">` : `<span class="ph"></span>`}<b>${esc(a[1])}</b><span>${mil(a[2])}</span></button>`;
+  const l = S.arts.filter(a => q.every(p => a[0].includes(p))), rec = q.length ? [] : LS.get("rec", []).map(k => S.arts.find(a => a[0] === k)).filter(Boolean).slice(0, 5);
+  r.innerHTML = !S.arts.length ? `<div class="hueso"></div><p class="nada">Preparando la lista de artículos…</p>` : !l.length ? `<p class="nada">No hay artículos con “${esc(S.q)}”</p>` :
+    (rec.length ? `<h2>Últimos que abriste</h2><div class="lista">${rec.map(fila).join("")}</div><h2>Todos, por stock</h2>` : "") + `<div class="lista">${l.slice(0, 400).map(fila).join("")}</div>`;
+}
+const btnCambios = () => `<button class="ico punto" data-a="cambios" aria-label="Cambios mandados">${ic("campana")}<i id="nc" hidden></i></button>`;
+
+async function abrir(k, nav = true) {
+  const g = ++S.gen; S.k = k; S.color = ""; S.art = null; S.pasos = [];
+  const n = S.arts.find(a => a[0] === k)?.[1] || k;
+  if (nav) history.pushState({ art: k }, "");
+  $("#app").innerHTML = `<header class="cab"><div class="fila"><button class="ico" data-a="volver" aria-label="Volver">${ic("volver")}</button><h1><span id="nom">${esc(n)}</span></h1>${btnCambios()}<button class="ico" data-a="releer" aria-label="Actualizar">${ic("girar")}</button></div><div class="cols" id="cols"></div></header><main id="muro"><div class="hueso"></div><div class="hueso"></div></main>`;
+  scrollTo(0, 0); pintarBarra();
+  const pintar = a => { if (S.gen !== g) return; const antes = S.art; S.art = a; if (!antes) { const cs = coloresDe(a); verColor(cs[0]?.[0] || "*"); } else pintarCols(); };
+  const [gua] = await DB.leer("arts", [k]); if (gua) pintar(gua);
+  try { const d = await api("/articulo?k=" + encodeURIComponent(k)); DB.poner("arts", [[k, d.a]]); const cambio = JSON.stringify(gua?.pubs) !== JSON.stringify(d.a.pubs); pintar(d.a); if (gua && cambio && S.gen === g) verColor(S.color, true); }
+  catch (e) { if (!gua && S.gen === g) $("#muro").innerHTML = `<p class="nada">${esc(e.message)}</p>`; }
+  LS.set("rec", [k, ...LS.get("rec", []).filter(x => x !== k)].slice(0, 8));
+}
+function pintarCols() {
+  const c = $("#cols"); if (!c || !S.art) return; const x = c.scrollLeft, con = new Set([...S.pend.values()].filter(d => d.articulo === S.art.nombre).map(d => norm(d.color)));
+  const port = {}; for (const [col] of coloresDe(S.art)) port[col] = gruposDe(S.art, col).map(g => fotosDe(g)[0]).find(Boolean);
+  c.innerHTML = coloresDe(S.art).map(([n, st]) => `<button class="col ${n === S.color ? "on" : ""} ${con.has(norm(n)) ? "p" : ""}" data-a="color" data-c="${esc(n)}">${port[n] ? `<img alt="" loading="lazy" src="${mini(port[n])}">` : `<span class="ph"></span>`}${esc(n)} <small>${mil(st)}</small></button>`).join("") + `<button class="col t ${S.color === "*" ? "on" : ""}" data-a="color" data-c="*">Todos juntos</button>`;
+  c.scrollLeft = x;
+}
+/** Muestra un color ("*" = todos): enseguida lo que ya se tenía, y después lo controla con ML. */
+async function verColor(c, quieto) {
+  const g = quieto ? S.gen : ++S.gen; S.color = c; const pares = mlasDe(S.art, c), vig = () => S.gen === g && S.color === c;
+  const cache = await DB.leer("items", pares.filter(([, m]) => !S.items.has(m)).map(x => x[1])); if (!vig()) return;
+  pares.filter(([, m]) => !S.items.has(m)).forEach(([cta, m], i) => cache[i] && meter(cta, cache[i], cache[i].t));
+  pintarCols(); if (!quieto) { $("#cols .on")?.scrollIntoView({ inline: "center", block: "nearest" }); scrollTo(0, 0); }
+  const hay = pares.every(([, m]) => S.items.has(m)); if (hay || quieto) pintarMuro(); else $("#muro").innerHTML = `<p class="nada" id="av">Buscando las fotos…</p><div class="hueso"></div><div class="hueso"></div>`;
+  const antes = huellaMuro(), r = await traer(pares, quieto ? 0 : c === "*" ? 600000 : 90000, (n, t) => { const a = $("#av"); if (a && t > 20) a.textContent = `Buscando las fotos… ${n} de ${t}`; });
+  if (!vig()) return;
+  if (!hay || huellaMuro() !== antes) { if (S.arr) S.luego = true; else pintarMuro(); }
+  pintarCols();
+  if (r.mal.length) avisar(`Mercado Libre no contestó por ${plural(r.mal.length, "publicación", "publicaciones")}. Tocá actualizar.`, "m");
+  if (c !== "*" && pares.length < 60) firmarTodas(grupos().flatMap(x => x.orig));      // para reconocer repetidas al igualar
+  if (!quieto) setTimeout(() => S.gen === g && portadasQueFaltan(g), 500);
+}
+/** Precarga: una publicación de cada color, para su fotito en la barra y que abra enseguida. */
+async function portadasQueFaltan(g) {
+  const ps = []; for (const [c] of coloresDe(S.art)) { const l = mlasDe(S.art, c); if (!l.some(([, m]) => S.items.has(m)) && l[0]) ps.push(l[0]); }
+  if (ps.length) { await traer(ps, 86400000); if (S.gen === g) pintarCols(); }
+  const cs = coloresDe(S.art).slice(0, 4).flatMap(([c]) => mlasDe(S.art, c)).slice(0, 120); if (S.gen === g) { await traer(cs, 900000); if (S.gen === g) pintarCols(); }
+}
+const grupos = () => !S.art ? [] : S.color === "*" ? coloresDe(S.art).flatMap(([c]) => gruposDe(S.art, c)) : gruposDe(S.art, S.color);
+const huellaMuro = () => JSON.stringify(grupos().map(g => [g.clave, g.orig, g.cola]));
+let G = new Map();
+function pintarMuro() {
+  const m = $("#muro"); if (!m || !S.art) return; let h = "", perdidos = 0; G = new Map();
+  for (const [c, st] of S.color === "*" ? coloresDe(S.art) : [[S.color, 0]]) {
+    const gs = gruposDe(S.art, c); if (S.color === "*" && gs.length) h += `<div class="tit">${esc(c)} <small>${mil(st)} en stock</small></div>`;
+    for (const g of gs) {
+      const d = S.pend.get(g.clave); if (d && !igualL(d.orig, g.orig)) { S.pend.delete(g.clave); perdidos++; }      // en ML cambió: no se pisa
+      G.set(g.clave, g); h += tarjeta(g);
+    }
+  }
+  m.innerHTML = h || `<p class="nada">Este color no tiene fotos publicadas.</p>`;
+  if (perdidos) { avisar(`${plural(perdidos, "publicación cambió", "publicaciones cambiaron")} en Mercado Libre: descarté lo que tenías sin guardar ahí.`, "m"); guardarPend(); }
+}
+function tarjeta(g) {
+  const f = fotosDe(g), p = !igualL(f, g.orig), sub = S.subiendo.get(g.clave) || 0;
+  const est = g.cola ? `<div class="est g">Guardando en Mercado Libre…</div>` : f.length > 12 ? `<div class="est m">Hasta 12 fotos: sacá ${f.length - 12}</div>` : p && !f.length ? `<div class="est m">Tiene que quedar al menos una foto</div>` : p ? `<div class="est">Sin guardar</div>` : "";
+  return `<section class="card ${p ? "p" : ""}" data-g="${esc(g.clave)}"><div class="enc"><div><span class="cta ${g.cuenta === "Chaya" ? "ch" : ""}">${g.cuenta}</span><span class="n">${g.rep}${g.mlas.length > 1 ? ` +${g.mlas.length - 1}` : ""}</span><div class="ta">${g.talles ? "Talle " + esc(g.talles) : "Sin talle"}</div>${est}</div>
+    ${p || g.cola || !f.length ? "" : `<button class="ico n" data-a="igualar" title="Poner estas mismas fotos en las demás de ${esc(g.color)}" aria-label="Igualar las demás publicaciones de ${esc(g.color)}">${ic("igual")}</button>`}${p ? `<button class="ico" data-a="descartar" aria-label="Descartar cambios de esta publicación">${ic("atras")}</button>` : `<a class="ico n" href="https://articulo.mercadolibre.com.ar/MLA-${g.rep.slice(3)}" target="_blank" rel="noopener" aria-label="Ver en Mercado Libre">${ic("link")}</a>`}</div>
+    <div class="grid">${f.map((x, i) => `<button class="foto ${g.orig.includes(x) ? "" : "nu"}" data-a="foto" data-p="${esc(x)}" aria-label="Foto ${i + 1}"><img alt="" loading="lazy" draggable="false" src="${mini(x)}"><i>${i + 1}</i></button>`).join("")}${'<div class="foto sube"></div>'.repeat(sub)}${g.cola ? "" : `<button class="foto mas" data-a="agregar">${ic("mas")}Agregar</button>`}</div>
+    ${p && f.length ? `<div class="pie"><button class="b" data-a="igualar">${ic("igual")}Igualar las demás de ${esc(g.color)}</button></div>` : ""}</section>`;
+}
+const tarjetaDe = c => $$(".card").find(e => e.dataset.g === c);
+function repintar(g) { const e = tarjetaDe(g.clave); if (e) { const t = document.createElement("template"); t.innerHTML = tarjeta(g); e.replaceWith(t.content.firstChild); } }
+function pintarBarra() {
+  const n = [...S.pend.values()].length, b = $("#barra");
+  b.innerHTML = n ? `<div class="bar"><b>${plural(n, "cambio", "cambios")} sin guardar</b>${S.pasos.length && S.art ? `<button class="ico" data-a="paso" aria-label="Deshacer el último paso">${ic("atras")}</button>` : ""}<button class="b" data-a="revisar">Guardar</button></div>` : "";
+  const i = $("#nc"); if (i) { const l = S.cambios, c = l.filter(x => x.n.cola || x.n.haciendo).length, m = l.filter(x => x.n.error && x.id > S.visto).length; i.hidden = !c && !m; i.className = m ? "mal" : ""; i.textContent = m ? "!" : "…"; }
+}
+
+// ── hojas de abajo ──
+const pila = [];
+function hoja(html, alCerrar) {
+  const v = document.createElement("div"); v.className = "velo"; v.innerHTML = `<div class="hoja" role="dialog" aria-modal="true">${html}</div>`;
+  v.onclick = e => { if (e.target === v) history.back(); }; $("#hojas").append(v); pila.push({ v, alCerrar }); history.pushState({ hoja: pila.length, art: S.k }, ""); document.body.style.overflow = "hidden"; return v;
+}
+function sacarHoja() { const h = pila.pop(); if (!h) return; h.v.remove(); h.alCerrar?.(); if (!pila.length) document.body.style.overflow = ""; }
+function cerrarHojas() { while (pila.length) sacarHoja(); }
+const cerrar = () => new Promise(ok => { if (!pila.length) return ok(); addEventListener("popstate", () => setTimeout(ok, 0), { once: true }); history.back(); });
+addEventListener("popstate", e => { const n = e.state?.hoja || 0; if (pila.length > n) { while (pila.length > n) sacarHoja(); return; } if (!LS.get("sesion")) return; const a = e.state?.art || ""; if (a !== S.k) a ? abrir(a, false) : inicio(); });
+const cabHoja = (t, sub) => `<div class="enc"><h3>${t}</h3><button class="ico" data-a="cerrar" aria-label="Cerrar">${ic("x")}</button></div>${sub ? `<div class="sub">${sub}</div>` : ""}`;
+const preguntar = (t, sub, si, cl = "a") => new Promise(ok => { let r = false; const v = hoja(`${cabHoja(t, sub)}<div class="fin"><button class="b" data-a="cerrar">Cancelar</button><button class="b ${cl}" id="si">${si}</button></div>`, () => ok(r)); $("#si", v).onclick = () => { r = true; history.back(); }; });
+
+// ── una foto ──
+function verFoto(g, p) {
+  const dib = () => { const f = fotosDe(g), i = f.indexOf(p); if (i < 0) { history.back(); return; }
+    const pon = (t, a, x = "") => `<div class="pon"><b>${t}</b>${x}<div>${[["1ª", 0], ["2ª", 1], ["3ª", 2], ["Última", ""]].map(([n, v]) => `<button class="b" data-pon="${a}" data-v="${v}">${n}</button>`).join("")}</div></div>`;
+    $(".hoja", v).innerHTML = `${cabHoja(`Foto ${i + 1} de ${f.length}`, `${g.cuenta} · ${esc(g.color)} · Talle ${esc(g.talles)}`)}<img class="gran" alt="" src="${grande(p)}">` + (g.cola ? `<p class="nada">Se está guardando. En unos segundos la podés cambiar.</p>` :
+      `<div class="tres"><button data-m="0" ${i ? "" : "disabled"}>${ic("estrella")}Portada</button><button data-m="${i - 1}" ${i ? "" : "disabled"}>${ic("izq")}Antes</button><button data-m="${i + 1}" ${i < f.length - 1 ? "" : "disabled"}>${ic("der")}Después</button><button class="r" data-m="x">${ic("basura")}Sacar</button></div>` +
+      pon(`Ponerla en todo ${esc(g.color)}`, "color") + pon("Ponerla en todos los colores de esta publicación", "pub") + pon("Ponerla en TODO el artículo", "todo")); };
+  const v = hoja(""); dib();
+  v.addEventListener("click", async e => {
+    const m = e.target.closest("[data-m]"), q = e.target.closest("[data-pon]");
+    if (m) { const f = [...fotosDe(g)], i = f.indexOf(p); paso(); if (m.dataset.m === "x") f.splice(i, 1); else { f.splice(i, 1); f.splice(+m.dataset.m, 0, p); } cambiar(g, f); if (m.dataset.m === "x") history.back(); else dib(); }
+    if (q) { const pos = q.dataset.v === "" ? null : +q.dataset.v, que = q.dataset.pon; await cerrar(); ponerEn(g, p, pos, que); }
+  });
+}
+function cambiar(g, f) { ponerFotos(g, f); repintar(g); guardarPend(); pintarCols(); }
+/** La misma foto en muchos grupos. Donde ya hay una igual (aunque tenga otro número) se acomoda esa: nunca se repite. */
+async function ponerEn(g, p, pos, que) {
+  if (S.ocupado) return avisar("Esperá un segundo: estoy terminando lo anterior"); S.ocupado = true; const gen = S.k;
+  try {
+    const a = S.art, pub = a.pubs.find(x => x.rep === g.rep && x.cuenta === g.cuenta), sub = que === "pub" ? { ...a, pubs: [pub] } : a, cs = que === "color" ? [g.color] : coloresDe(sub).map(x => x[0]);
+    if (que !== "color") avisar("Preparando las fotos…");
+    const r = await traer(cs.flatMap(c => mlasDe(sub, c)).filter((x, i, l) => l.findIndex(y => y[1] === x[1]) === i), 300000);
+    if (r.mal.length) throw new Error(`Mercado Libre no contestó por ${plural(r.mal.length, "publicación", "publicaciones")}. Probá de nuevo.`);
+    const gs = cs.flatMap(c => gruposDe(sub, c));
+    const mal = await firmarTodas([p, ...gs.flatMap(fotosDe)], (n, t) => { if (n % 60 === 0) avisar(`Comparando las fotos… ${n} de ${t}`); });
+    if (!S.firmas.get(limpio(p))) throw new Error("No pude abrir esa foto para compararla. Probá de nuevo."); if (S.k !== gen) return;
+    paso(); let n = 0, ya = 0, llenos = 0, cola = 0;
+    for (const x of gs) {
+      if (x.cola) { cola++; continue; } const f = fotosDe(x), y = yaEsta(p, f), nu = ubicar(f, y || paraCuenta(p, x.cuenta), pos);
+      if (igualL(nu, f)) { ya++; continue; } if (nu.length > 12) { llenos++; continue; } ponerFotos(x, nu); n++;
+    }
+    if (!n) S.pasos.pop(); pintarMuro(); guardarPend(); pintarCols();
+    avisar((n ? `Puesta en ${plural(n, "grupo", "grupos")}. Falta Guardar.` : "Ya estaba en todos.") + (llenos ? ` ${llenos} ya tienen 12 fotos.` : "") + (cola ? ` ${cola} se están guardando.` : "") + (mal ? ` ${plural(mal, "foto no se pudo", "fotos no se pudieron")} comparar: fijate que no quede repetida.` : ""), n ? "v" : "");
+  } catch (e) { avisar(e.message, "m"); } finally { S.ocupado = false; }
+}
+/** Las demás publicaciones de este color quedan con las mismas fotos y en el mismo orden. */
+async function igualar(g) {
+  if (S.ocupado) return; S.ocupado = true;
+  try {
+    const gs = gruposDe(S.art, g.color).filter(x => x.clave !== g.clave && !x.cola); if (!gs.length) return avisar("No hay otras publicaciones de este color");
+    await firmarTodas([...fotosDe(g), ...gs.flatMap(x => [...fotosDe(x), ...x.orig])]);
+    if (fotosDe(g).some(p => !S.firmas.get(limpio(p)))) throw new Error("No pude abrir todas las fotos para compararlas. Probá de nuevo.");
+    paso(); let n = 0;
+    for (const x of gs) { const f = fotosDe(x), nu = []; for (const p of fotosDe(g)) { const y = yaEsta(p, f.concat(x.orig)) || paraCuenta(p, x.cuenta); if (!nu.includes(y)) nu.push(y); } if (!igualL(nu, f)) { ponerFotos(x, nu); n++; } }
+    if (!n) S.pasos.pop(); pintarMuro(); guardarPend(); pintarCols(); avisar(n ? `Igualadas ${plural(n, "publicación", "publicaciones")}. Falta Guardar.` : "Ya estaban iguales", n ? "v" : "");
+  } catch (e) { avisar(e.message, "m"); } finally { S.ocupado = false; }
+}
+
+// ── subir del teléfono ──
+async function achicar(file) {
+  let im; try { im = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch { throw new Error(`No pude abrir “${file.name}”. Probá con una foto JPG o PNG.`); }
+  const e = Math.min(1, 1920 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width * e); c.height = Math.round(im.height * e);
+  if (Math.max(im.width, im.height) < 500) throw new Error("Esa foto es muy chica: Mercado Libre pide 500 píxeles o más.");
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = "high"; x.drawImage(im, 0, 0, c.width, c.height); im.close();
+  return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error("No pude preparar la foto")), "image/jpeg", .92));
+}
+$("#archivo").onchange = async e => {
+  const fs = [...e.target.files], cl = S.para, art = S.art; e.target.value = ""; let g = G.get(cl); if (!g || !fs.length) return;
+  if (fotosDe(g).length + fs.length > 12) return avisar(`Entran hasta 12 fotos: acá podés agregar ${Math.max(0, 12 - fotosDe(g).length)}.`, "m");
+  const marca = d => { S.subiendo.set(cl, Math.max(0, (S.subiendo.get(cl) || 0) + d)); if (G.has(cl)) repintar(G.get(cl)); }; marca(fs.length);
+  const ids = new Array(fs.length); let mal = "";
+  await tandas(fs.map((f, i) => [f, i]), 2, async ([f, i]) => { try { const b = await achicar(f), d = await api("/subir", b, { crudo: true }), u = URL.createObjectURL(b);
+      S.local[d.Mikra] = S.local[d.Chaya] = u; S.blobs[d.Mikra] = S.blobs[d.Chaya] = b; await Promise.all([firma(d.Mikra), firma(d.Chaya)]); S.dueno[d.Mikra] = "Mikra"; S.dueno[d.Chaya] = "Chaya"; S.copias["Chaya|" + d.Mikra] = d.Chaya; S.copias["Mikra|" + d.Chaya] = d.Mikra; ids[i] = d; } catch (x) { mal = x.message; } });
+  S.subiendo.delete(cl); const ok = ids.filter(Boolean);
+  if (S.art === art || S.art?.nombre === art.nombre) { g = gruposDe(S.art, g.color).find(x => x.clave === cl) || g; if (ok.length) { paso(); ponerFotos(g, [...fotosDe(g), ...ok.map(d => d[g.cuenta])]); } if (G.has(cl)) repintar(G.get(cl)); guardarPend(); pintarCols(); }
+  else if (ok.length) mal = "Cambiaste de artículo mientras subía: esas fotos no quedaron puestas.";
+  mal ? avisar(mal, "m") : avisar(`${plural(ok.length, "foto agregada", "fotos agregadas")} al final. Arrastrala a su lugar.`, "v");
+};
+
+// ── guardar ──
+function revisar() {
+  const ds = [...S.pend.values()].filter(d => d.fotos.length && d.fotos.length <= 12), no = S.pend.size - ds.length; if (!ds.length) return avisar("Cada publicación tiene que quedar con entre 1 y 12 fotos", "m");
+  const f = (d, i) => `<label class="g2"><span class="l"><input type="checkbox" checked data-i="${i}"><span><b>${esc(d.color)}</b> · ${esc(d.articulo)}<br><span class="cta ${d.cuenta === "Chaya" ? "ch" : ""}">${d.cuenta}</span>${d.rep} · Talle ${esc(d.talles)}</span></span>
+    <span class="tira">${d.fotos.map(p => `<img alt="" loading="lazy" class="${d.orig.includes(p) ? "" : "nu"}" src="${mini(p)}">`).join("")}${d.orig.filter(p => !d.fotos.includes(p)).map(p => `<img alt="" loading="lazy" class="sa" src="${mini(p)}">`).join("")}</span></label>`;
+  const v = hoja(`${cabHoja("Así van a quedar", `Borde verde: foto que entra. Rojo: foto que sale.${no ? ` ${no} quedan afuera por la cantidad de fotos.` : ""}`)}${ds.map(f).join("")}<button class="b r x" id="desc">Descartar todos los cambios</button><div class="fin"><button class="b v" id="ok"></button></div>`);
+  const cuenta = () => { const n = $$("input:checked", v).length; $("#ok", v).textContent = `Guardar ${n} en Mercado Libre`; $("#ok", v).disabled = !n; }; cuenta(); v.onchange = cuenta;
+  $("#desc", v).onclick = async () => { await cerrar(); paso(); S.pend.clear(); if (S.art) { pintarMuro(); pintarCols(); } guardarPend(); avisar("Cambios descartados"); };
+  $("#ok", v).onclick = async () => {
+    const b = $("#ok", v), el = $$("input:checked", v).map(i => ds[+i.dataset.i]); b.disabled = true; b.textContent = "Mandando…"; const hechos = [];
+    try {
+      const arts = Map.groupBy ? Map.groupBy(el, d => d.articulo) : el.reduce((m, d) => m.set(d.articulo, [...(m.get(d.articulo) || []), d]), new Map());
+      for (const [articulo, gs] of arts) for (let i = 0; i < gs.length; i += 600) { const t = gs.slice(i, i + 600); await api("/guardar", { articulo, grupos: t.map(({ cuenta, mlas, vars, orig, fotos, color }) => ({ cuenta, mlas, vars, orig, fotos, color })) }, { unaVez: true }); hechos.push(...t); }
+    } catch (e) { avisar(e.message, "m"); }
+    for (const d of hechos) { S.pend.delete(d.clave); for (const m of d.mlas) { const it = S.items.get(m); if (!it) continue; it.cola = 1; it.t = 0; if (d.vars) it.vars.forEach(x => { if ((d.vars[m] || []).includes(x.id)) x.pics = [...d.fotos]; }); else it.pics = [...d.fotos]; } }
+    if (hechos.length) { S.pasos = []; guardarPend(); if (S.art) { pintarMuro(); pintarCols(); } await cerrar(); avisar("Mandado. Podés seguir o cerrar la app: se guarda igual.", "v"); mirar(true); } else cuenta();
+  };
+}
+let _mira = null, _antes = new Set();
+/** Sigue la cola del servidor mientras haya algo guardándose. */
+async function mirar(ya) {
+  clearTimeout(_mira); if (!LS.get("sesion")) return;
+  try {
+    const d = await api("/cambios"); S.cambios = d.lotes; const act = new Set(d.lotes.filter(l => l.n.cola || l.n.haciendo).map(l => l.id)), fin = [...(ya ? [] : _antes)].filter(i => !act.has(i)); _antes = act;
+    for (const l of d.lotes.filter(l => fin.includes(l.id))) {
+      const e = l.n.error || 0, o = l.n.ok || 0; avisar(e ? `${l.articulo}: ${o} guardadas, ${e} con error. Miralo en la campana.` : `${l.articulo}: ${l.deshace ? "volvió como estaba" : "guardado"} (${plural(o, "publicación", "publicaciones")})`, e ? "m" : "v");
+      l.mlas.forEach(m => { const i = S.items.get(m); if (i) i.t = 0; });
+    }
+    if (fin.length && S.art) verColor(S.color, true);
+    pintarBarra(); pintarCambios(); if (act.size) _mira = setTimeout(mirar, 2500);
+  } catch (e) { _mira = setTimeout(mirar, 8000); }
+}
+let hojaC = null;
+function pintarCambios() {
+  if (!hojaC) return; const c = $("#lc", hojaC); if (!c) return;
+  c.innerHTML = S.cambios.map(l => { const n = l.n, t = l.mlas.length, h = (n.ok || 0) + (n.error || 0), act = n.cola || n.haciendo, f = new Date(l.t);
+    return `<div class="lote"><b>${esc(l.articulo)}</b> · ${esc(l.colores)}<div class="n">${f.toLocaleDateString("es-AR", { day: "numeric", month: "numeric" })} ${f.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}${l.deshace ? " · Volver atrás" : ""}</div>
+    ${act ? `<progress max="${t}" value="${h}"></progress>` : ""}<div class="e ${act ? "a" : n.error ? "r" : "v"}">${act ? `Guardando… ${h} de ${t}` : n.error ? `${n.ok || 0} guardadas, ${n.error} con error` : `Guardado en ${plural(t, "publicación", "publicaciones")}`}${l.deshecho ? " · deshecho" : ""}</div>
+    ${l.errores.slice(0, 5).map(e => `<p>${e.mla}: ${esc(e.det)}</p>`).join("")}${act ? "" : `<div class="pie">${n.error ? `<button class="b" data-a="reint" data-l="${l.id}">Reintentar</button>` : ""}${n.ok && !l.deshecho ? `<button class="b" data-a="desha" data-l="${l.id}">${ic("atras")}Deshacer</button>` : ""}</div>`}</div>`; }).join("") || `<p class="nada">Todavía no guardaste nada desde la app.</p>`;
+  S.visto = Math.max(S.visto, ...S.cambios.map(l => l.id), 0); LS.set("visto", S.visto);
+}
+
+// ── arrastrar para ordenar (mantener apretado con el dedo; con el mouse, directo) ──
+let D = null;
+document.addEventListener("pointerdown", e => {
+  const f = e.target.closest(".foto[data-p]"); if (!f || e.button || D) return; const g = G.get(f.closest(".card").dataset.g); if (!g || g.cola) return;
+  D = { id: e.pointerId, f, g, x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, tocar: e.pointerType !== "mouse" };
+  if (D.tocar) D.t = setTimeout(levantar, 230);
+});
+function levantar() {
+  if (!D || D.v) return; const r = D.f.getBoundingClientRect(); D.grid = D.f.parentNode; D.dx = D.x - r.left; D.dy = D.y - r.top; S.arr = true;
+  D.v = document.createElement("div"); D.v.className = "vuela"; D.v.style.width = r.width + "px"; D.v.style.height = r.height + "px"; D.v.append(D.f.querySelector("img").cloneNode()); document.body.append(D.v);
+  D.f.classList.add("hue"); navigator.vibrate?.(12); try { D.f.setPointerCapture(D.id); } catch {} D.raf = requestAnimationFrame(seguir);
+}
+function seguir() {
+  if (!D?.v) return; D.v.style.transform = `translate(${D.cx - D.dx}px,${D.cy - D.dy - (D.tocar ? 14 : 0)}px) scale(1.08)`;
+  const b = 90, h = innerHeight; if (D.cy < b + 60) scrollBy(0, -9); else if (D.cy > h - b) scrollBy(0, 9);
+  const ts = $$(".foto[data-p]", D.grid); let mejor = null, dm = 1e9;
+  for (const t of ts) { const r = t.getBoundingClientRect(), d = Math.hypot(D.cx - r.left - r.width / 2, D.cy - r.top - r.height / 2); if (d < dm) { dm = d; mejor = t; } }
+  if (mejor && mejor !== D.f && performance.now() - (D.ult || 0) > 130) {
+    D.ult = performance.now(); const pos = new Map(ts.map(t => [t, t.getBoundingClientRect()]));
+    if (ts.indexOf(mejor) > ts.indexOf(D.f)) mejor.after(D.f); else mejor.before(D.f);
+    const n = $$(".foto[data-p]", D.grid); n.forEach((t, i) => { t.querySelector("i").textContent = i + 1; const a = pos.get(t), z = t.getBoundingClientRect(); if (t !== D.f && (a.left !== z.left || a.top !== z.top)) t.animate([{ transform: `translate(${a.left - z.left}px,${a.top - z.top}px)` }, { transform: "none" }], { duration: 170, easing: "ease-out" }); });
+  }
+  D.raf = requestAnimationFrame(seguir);
+}
+document.addEventListener("pointermove", e => {
+  if (!D || e.pointerId !== D.id) return; D.cx = e.clientX; D.cy = e.clientY; if (D.v) return;
+  if (Math.hypot(D.cx - D.x, D.cy - D.y) > (D.tocar ? 10 : 5)) { if (D.tocar) soltar(false); else levantar(); }
+});
+document.addEventListener("touchmove", e => { if (D?.v) e.preventDefault(); }, { passive: false });
+document.addEventListener("contextmenu", e => { if (e.target.closest(".foto")) e.preventDefault(); });
+let _noClic = 0;
+function soltar(poner) {
+  const d = D; D = null; if (!d) return; clearTimeout(d.t); cancelAnimationFrame(d.raf); if (!d.v) return; _noClic = Date.now() + 350; d.v.remove(); d.f.classList.remove("hue"); S.arr = false;
+  const f = $$(".foto[data-p]", d.grid).map(t => t.dataset.p); if (poner && !igualL(f, fotosDe(d.g))) { paso(); cambiar(d.g, f); } else repintar(d.g);
+  if (S.luego) { S.luego = false; pintarMuro(); }
+}
+document.addEventListener("pointerup", e => { if (D && e.pointerId === D.id) soltar(true); });
+document.addEventListener("pointercancel", e => { if (D && e.pointerId === D.id) soltar(false); });
+
+// ── toques ──
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-a]"); if (!b) return; if (Date.now() < _noClic) return e.preventDefault();
+  const a = b.dataset.a, g = G.get(b.closest(".card")?.dataset.g);
+  if (a === "abrir") abrir(b.dataset.k); else if (a === "volver" || a === "cerrar") history.back(); else if (a === "color") verColor(b.dataset.c);
+  else if (a === "foto") verFoto(g, b.dataset.p); else if (a === "agregar") { S.para = g.clave; $("#archivo").click(); }
+  else if (a === "descartar") { paso(); cambiar(g, g.orig); } else if (a === "igualar") igualar(g);
+  else if (a === "paso") { S.pend = new Map(JSON.parse(S.pasos.pop() || "[]")); pintarMuro(); guardarPend(); pintarCols(); } else if (a === "revisar") revisar();
+  else if (a === "releer") { avisar("Actualizando…"); await verColor(S.color, true); avisar("Al día con Mercado Libre", "v"); }
+  else if (a === "borrarq") { S.q = $("#q").value = ""; pintarLista(); $("#q").focus(); } else if (a === "verclave") { const c = $("#clave"); c.type = c.type === "password" ? "text" : "password"; }
+  else if (a === "cambios") { hojaC = hoja(`${cabHoja("Cambios mandados", "Deshacer vuelve a las fotos que había antes de ese guardado.")}<div id="lc"></div>`, () => { hojaC = null; pintarBarra(); }); pintarCambios(); mirar(); }
+  else if (a === "desha") { if (await preguntar("¿Volver atrás?", "Esas publicaciones vuelven a las fotos que tenían antes de este guardado.", "Sí, deshacer")) try { await api("/deshacer", { lote: +b.dataset.l }, { unaVez: true }); mirar(true); } catch (x) { avisar(x.message, "m"); } }
+  else if (a === "reint") try { await api("/reintentar", { lote: +b.dataset.l }, { unaVez: true }); mirar(true); } catch (x) { avisar(x.message, "m"); }
+  else if (a === "salir") { if (await preguntar("¿Salir de la app?", S.pend.size ? "Lo que tenés sin guardar en este teléfono se pierde." : "Para volver a entrar vas a necesitar la clave.", "Salir", "r")) { try { await api("/salir", {}); } catch {} for (const k of ["sesion", "pend", "arts", "rec", "copias"]) LS.del(k); S.pend.clear(); S.arts = []; S.tArts = 0; S.items.clear(); DB.vaciar(); login(); } }
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden && LS.get("sesion") && !S.arr) { mirar(); if (S.art && !pila.length) verColor(S.color, true); } });
+addEventListener("keydown", e => { if (e.key === "Escape" && pila.length) history.back(); if ((e.ctrlKey || e.metaKey) && e.key === "z" && S.pasos.length && !pila.length && e.target.tagName !== "INPUT") $("[data-a=paso]")?.click(); });
+
+// ── arranque ──
+S.pend = new Map(LS.get("pend", [])); S.copias = LS.get("copias", {}); S.visto = LS.get("visto", 0);
+for (const [k, v] of Object.entries(S.copias)) S.dueno[v] = k.split("|")[0];
+history.replaceState({}, "");
+if (LS.get("sesion")) { inicio(); mirar(); } else login();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
