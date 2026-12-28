@@ -83,6 +83,15 @@ h2{font-size:13px;font-weight:600;color:var(--s);margin:18px 4px 8px}
 .tres{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
 .tres button{background:#eef0f6;border-radius:14px;min-height:62px;display:grid;place-items:center;align-content:center;gap:3px;font-size:13px;font-weight:600;padding:4px}
 .tres button.r{background:var(--rs);color:var(--r)}
+.tres.cinco{grid-template-columns:repeat(5,1fr);gap:6px}.cinco button{font-size:12px;padding:4px 1px}
+.hoja .grid{grid-template-columns:repeat(4,1fr)}
+.foto.el:first-child i,.foto.el i{background:var(--a);left:auto;right:5px}.foto.el.si{box-shadow:0 0 0 3px var(--a)}.foto.el.si img{opacity:.8}
+.tit2{display:flex;align-items:center;gap:4px;margin:16px 0 2px}.tit2 b{flex:1;font-size:17px}
+.lk{color:var(--a);font-weight:600;font-size:14px;min-height:40px;padding:0 8px;border-radius:10px}.lk:active{background:var(--as)}
+.tramo{display:flex;align-items:center;min-height:40px;font-size:14px;color:var(--s)}.tramo span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hoja .fin.col2{flex-direction:column}.fin.col2 .b{flex:none}.par{display:grid;grid-template-columns:1fr 1fr;gap:8px}.par .b{padding:4px 8px;font-size:14px;white-space:normal;line-height:1.2}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:#eef0f6;border-radius:12px;padding:3px}.seg button{min-height:36px;border-radius:10px;font-size:14px;font-weight:600;color:var(--s)}.seg .on{background:var(--c);color:var(--t);box-shadow:0 1px 4px rgba(21,26,45,.15)}
+[hidden]{display:none!important}
 .pon{border-top:1px solid var(--l);padding:12px 0}
 .pon b{display:block;margin-bottom:8px;font-size:15px}
 .pon div{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
