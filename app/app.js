@@ -155,9 +155,9 @@ async function traer(pares, edad, avance) {
 // ══ pantallas ══
 function login(err = "") {
   S.art = null; cerrarHojas(); $("#barra").innerHTML = "";
-  $("#app").innerHTML = `<div class="login"><form id="fe"><img src="icon-192.png" alt=""><h1>Fotos</h1><p>Entrá con la clave de la app</p>
+  $("#app").innerHTML = `<div class="login"><form id="fe"><img src="icon-192.png" alt=""><h1>Fotos</h1><p>Entrá con la clave del stock</p>
     <input type="text" name="usuario" value="fotos" autocomplete="username" hidden>
-    <div class="clave"><input id="clave" type="password" autocomplete="current-password" placeholder="Clave" aria-label="Clave" required><button type="button" class="ico" data-a="verclave" aria-label="Ver la clave">${ic("ojo")}</button></div>
+    <div class="clave"><input id="clave" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="current-password" placeholder="Clave" aria-label="Clave" required><button type="button" class="ico" data-a="verclave" aria-label="Ver la clave">${ic("ojo")}</button></div>
     <button class="b a x">Entrar</button><div class="err" role="alert">${esc(err)}</div></form></div>`;
   $("#fe").onsubmit = async e => {
     e.preventDefault(); const b = $("#fe .b"), clave = $("#clave").value; b.disabled = true; b.textContent = "Entrando…"; $("#fe .err").textContent = "";
