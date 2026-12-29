@@ -210,15 +210,15 @@ function pintarLista() {
 const btnCambios = () => `<button class="ico punto" data-a="cambios" aria-label="Cambios mandados">${ic("campana")}<i id="nc" hidden></i></button>`;
 
 async function abrir(k, nav = true) {
-  const g = ++S.gen; S.k = k; S.color = ""; S.art = null; S.pasos = [];
+  ++S.gen; const ab = S.abre = (S.abre || 0) + 1, sigue = () => S.abre === ab && S.k === k; S.k = k; S.color = ""; S.art = S.full = null; S.pasos = [];
   const n = S.arts.find(a => a[0] === k)?.[1] || k;
   if (nav) history.pushState({ art: k }, "");
   $("#app").innerHTML = `<header class="cab"><div class="fila"><button class="ico" data-a="volver" aria-label="Volver">${ic("volver")}</button><h1><span id="nom">${esc(n)}</span></h1>${btnCambios()}<button class="ico" data-a="releer" aria-label="Actualizar">${ic("girar")}</button></div><div class="cols" id="cols"></div></header><div class="ver" id="ver"></div><main id="muro"><div class="hueso"></div><div class="hueso"></div></main>`;
   scrollTo(0, 0); pintarBarra(); pintarVer();
-  const pintar = a => { if (S.gen !== g) return; const antes = S.art; S.full = a; S.art = filtrar(a); if (!antes) { const cs = coloresDe(a); verColor(cs[0]?.[0] || "*"); } else pintarCols(); };
+  const pintar = a => { if (!sigue()) return; const antes = S.art; S.full = a; S.art = filtrar(a); if (!antes) { const cs = coloresDe(a); verColor(cs[0]?.[0] || "*"); } else pintarCols(); };
   const [gua] = await DB.leer("arts", [k]); if (gua) pintar(gua);
-  try { const d = await api("/articulo?k=" + encodeURIComponent(k)); DB.poner("arts", [[k, d.a]]); const cambio = JSON.stringify(gua?.pubs) !== JSON.stringify(d.a.pubs); pintar(d.a); if (gua && cambio && S.gen === g) verColor(S.color, true); }
-  catch (e) { if (!gua && S.gen === g) $("#muro").innerHTML = `<p class="nada">${esc(e.message)}</p>`; }
+  try { const d = await api("/articulo?k=" + encodeURIComponent(k)); DB.poner("arts", [[k, d.a]]); const cambio = JSON.stringify(gua?.pubs) !== JSON.stringify(d.a.pubs); pintar(d.a); if (gua && cambio && sigue()) verColor(S.color, true); }
+  catch (e) { if (!gua && sigue()) $("#muro").innerHTML = `<p class="nada">${esc(e.message)}</p>`; }
   LS.set("rec", [k, ...LS.get("rec", []).filter(x => x !== k)].slice(0, 8));
 }
 /** Qué se ve (y qué se toca con "Ponerla en…" o "Igualar"): todo, solo Mercado Libre o solo la tienda. */
@@ -258,6 +258,7 @@ const grupos = () => !S.art ? [] : S.color === "*" ? coloresDe(S.art).flatMap(([
 const huellaMuro = () => JSON.stringify(grupos().map(g => [g.clave, g.orig, g.cola]));
 let G = new Map();
 function pintarMuro() {
+  if (S.arr) { S.luego = true; return; }                                                  // está arrastrando: se dibuja al soltar
   const m = $("#muro"); if (!m || !S.art) return; let h = "", perdidos = 0; G = new Map();
   for (const [c, st] of S.color === "*" ? coloresDe(S.art) : [[S.color, 0]]) {
     const gs = gruposDe(S.art, c); if (S.color === "*" && gs.length) h += `<div class="tit">${esc(c)} <small>${mil(st)} en stock</small></div>`;
@@ -267,6 +268,7 @@ function pintarMuro() {
       G.set(g.clave, g); h += tarjeta(g);
     }
   }
+  if (h && S.ver === "todo" && S.color !== "*" && !mlasDe(S.art, S.color).some(x => x[0] === TN)) h += `<p class="nota cen">🛒 ${esc(S.color)} no está en Tienda Nube.</p>`;
   m.innerHTML = h || `<p class="nada">${S.ver === "tn" ? "No está en Tienda Nube." : S.ver === "ml" ? "No está en Mercado Libre." : "Este color no tiene fotos publicadas."}</p>`;
   if (perdidos) { avisar(`${plural(perdidos, "publicación cambió", "publicaciones cambiaron")} mientras tanto: descarté lo que tenías sin guardar ahí.`, "m"); guardarPend(); }
 }
@@ -537,7 +539,7 @@ document.addEventListener("click", async e => {
   else if (a === "ver") { if (S.ver === b.dataset.v) return; S.ver = b.dataset.v; LS.set("ver", S.ver); pintarVer(); if (S.full) { S.art = filtrar(S.full); const cs = coloresDe(S.art); verColor(S.color === "*" || cs.some(c => c[0] === S.color) ? S.color : cs[0]?.[0] || "*"); } }
   else if (a === "tam") { S.tam = S.tam >= 6 ? 4 : S.tam + 1; LS.set("tam", S.tam); pintarVer(); }
   else if (a === "paso") { S.pend = new Map(JSON.parse(S.pasos.pop() || "[]")); pintarMuro(); guardarPend(); pintarCols(); } else if (a === "revisar") revisar();
-  else if (a === "releer") { avisar("Actualizando…"); await verColor(S.color, true); avisar("Todo al día", "v"); }
+  else if (a === "releer") { avisar("Actualizando…"); const k = S.k; try { const d = await api("/articulo?k=" + encodeURIComponent(k)); DB.poner("arts", [[k, d.a]]); if (S.k === k) { S.full = d.a; S.art = filtrar(d.a); } } catch (x) { avisar(x.message, "m"); return; } if (S.k !== k) return; await verColor(S.color, true); avisar("Todo al día", "v"); }
   else if (a === "borrarq") { S.q = $("#q").value = ""; pintarLista(); $("#q").focus(); } else if (a === "verclave") { const c = $("#clave"); c.type = c.type === "password" ? "text" : "password"; }
   else if (a === "cambios") { hojaC = hoja(`${cabHoja("Cambios mandados", "Deshacer vuelve a las fotos que había antes de ese guardado.")}<div id="lc"></div>`, () => { hojaC = null; pintarBarra(); }); pintarCambios(); mirar(); }
   else if (a === "desha") { if (await preguntar("¿Volver atrás?", "Esas publicaciones vuelven a las fotos que tenían antes de este guardado.", "Sí, deshacer")) try { await api("/deshacer", { lote: +b.dataset.l }, { unaVez: true }); mirar(true); } catch (x) { avisar(x.message, "m"); } }
