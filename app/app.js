@@ -1,6 +1,7 @@
 "use strict";
 /* Fotos — pantalla de la app. Acá NO hay claves ni datos: todo lo da el servidor mikra-fotos con la sesión iniciada.
-   Nada llega a Mercado Libre hasta tocar Guardar y confirmar; mientras tanto el cambio vive en S.pend (queda en el teléfono). */
+   Tienda Nube es una tercera "cuenta": cada producto es una publicación TN<número> y sus fotos TN-<número>.
+   Nada llega a Mercado Libre ni a la tienda hasta tocar Guardar y confirmar; mientras tanto el cambio vive en S.pend (queda en el teléfono). */
 const API = "https://mikra-fotos.rafaelassir.workers.dev";
 const $ = (q, e = document) => e.querySelector(q), $$ = (q, e = document) => [...e.querySelectorAll(q)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
@@ -11,10 +12,13 @@ const plural = (n, u, v) => `${n} ${n === 1 ? u : v}`;
 const mil = n => Number(n || 0).toLocaleString("es-AR");
 const TRAZO = { volver: "M15 5l-7 7 7 7", lupa: "M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4", x: "M6 6l12 12M18 6L6 18", mas: "M12 5v14M5 12h14", campana: "M6 16V11a6 6 0 0112 0v5l2 2H4zM10 21h4",
   girar: "M20 11a8 8 0 10-2 6M20 5v6h-6", atras: "M9 7L4 12l5 5M4 12h10a5 5 0 015 5v1", ojo: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z", basura: "M5 7h14M10 4h4M7 7l1 13h8l1-13",
-  estrella: "M12 4l2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.7l5.6-.7z", izq: "M15 6l-6 6 6 6", der: "M9 6l6 6-6 6", igual: "M5 9.5h14M5 14.5h14", copiar: "M8 8h11v12H8zM5 16V4h11", tel: "M12 16V5M8 9l4-4 4 4M5 15v4h14v-4", link: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5", salir: "M14 4H5v16h9M10 12h10M17 9l3 3-3 3" };
+  estrella: "M12 4l2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.7l5.6-.7z", grilla: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", izq: "M15 6l-6 6 6 6", der: "M9 6l6 6-6 6", igual: "M5 9.5h14M5 14.5h14", copiar: "M8 8h11v12H8zM5 16V4h11", tel: "M12 16V5M8 9l4-4 4 4M5 15v4h14v-4", link: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5", salir: "M14 4H5v16h9M10 12h10M17 9l3 3-3 3" };
 const ic = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${TRAZO[n]}"/></svg>`;
 const limpio = p => p.replace(/^COPIA:/, "");
-const S = { arts: [], art: null, k: "", color: "", items: new Map(), mal: new Set(), pend: new Map(), pasos: [], local: {}, blobs: {}, dueno: {}, copias: {}, subiendo: new Map(), firmas: new Map(), porta: [], cambios: [], visto: 0, gen: 0, q: "" };
+const TN = "Tienda Nube", tope = c => c === TN ? 30 : 12, esTN = p => limpio(p).startsWith("TN-");
+const chapa = c => `<span class="cta ${c === TN ? "tn" : c === "Chaya" ? "ch" : ""}">${c === TN ? "🛒 Tienda" : c}</span>`;
+const nombreDe = g => g.cuenta === TN ? esc(g.nombre || g.rep) : g.rep + (g.mlas.length > 1 ? ` +${g.mlas.length - 1}` : "");
+const S = { arts: [], art: null, full: null, ver: "todo", tam: 5, src: {}, k: "", color: "", items: new Map(), mal: new Set(), pend: new Map(), pasos: [], local: {}, blobs: {}, dueno: {}, copias: {}, subiendo: new Map(), firmas: new Map(), porta: [], cambios: [], visto: 0, gen: 0, q: "" };
 
 // ── guardado en el teléfono ──
 const LS = { get: (k, d) => { try { return JSON.parse(localStorage.getItem("fotos_" + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem("fotos_" + k, JSON.stringify(v)); } catch {} }, del: k => localStorage.removeItem("fotos_" + k) };
@@ -49,14 +53,14 @@ function avisar(t, tipo = "") {
 const ORDEN = ["xxs", "xs", "s", "m", "l", "xl", "xxl", "2xl", "xxxl", "3xl", "4xl", "5xl", "unico"];
 const ordT = t => { const b = norm(t.split(" (")[0]); return /^\d+$/.test(b) ? [0, +b, b] : ORDEN.includes(b) ? [1, ORDEN.indexOf(b), b] : [2, 0, b]; };
 const cmpT = (a, b) => { const x = ordT(a), y = ordT(b); return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0); };
-const ESTADO = { paused: "pausada", closed: "finalizada", under_review: "en revisión", inactive: "inactiva" };
+const ESTADO = { paused: "pausada", closed: "finalizada", under_review: "en revisión", inactive: "inactiva", oculta: "oculta en la tienda" };
 function gruposDe(a, color) {
   const sk = new Set(Object.keys(a.colores).filter(s => norm(a.colores[s]) === norm(color))), out = [];
   for (const p of a.pubs) {
     const gs = new Map();
     const agregar = (talle, pics, it, vid) => {
       const k = (vid ? "v|" : "n|") + pics.join(); let g = gs.get(k);
-      if (!g) gs.set(k, g = { cuenta: p.cuenta, rep: p.rep, color, talles: [], orig: [...pics], mlas: [], vars: vid ? {} : null, cola: false });
+      if (!g) gs.set(k, g = { cuenta: p.cuenta, rep: p.rep, nombre: it.nombre, url: it.url, color, talles: [], orig: [...pics], mlas: [], vars: vid ? {} : null, cola: false });
       if (talle) g.talles.push(talle); if (!g.mlas.includes(it.id)) g.mlas.push(it.id); if (it.cola) g.cola = true;
       if (vid) (g.vars[it.id] ||= []).push(vid);
     };
@@ -79,12 +83,16 @@ function coloresDe(a) {
 const fotosDe = g => { const d = S.pend.get(g.clave); return d ? d.fotos : g.orig; };
 function ponerFotos(g, f) {
   if (igualL(f, g.orig)) S.pend.delete(g.clave);
-  else S.pend.set(g.clave, { clave: g.clave, cuenta: g.cuenta, rep: g.rep, mlas: g.mlas, vars: g.vars, talles: g.talles, color: g.color, articulo: S.art.nombre, orig: g.orig, fotos: f });
+  else S.pend.set(g.clave, { clave: g.clave, cuenta: g.cuenta, rep: g.rep, nombre: g.nombre, mlas: g.mlas, vars: g.vars, talles: g.talles, color: g.color, articulo: S.art.nombre, orig: g.orig, fotos: f });
 }
 const ubicar = (l, f, pos) => { const r = l.filter(x => x !== f); if (pos == null || pos >= r.length) r.push(f); else r.splice(pos, 0, f); return r; };
-function paraCuenta(p, cta) { p = limpio(p); const c = S.copias[cta + "|" + p]; if (c) return c; const d = S.dueno[p]; return !d || d === cta ? p : "COPIA:" + p; }
+function paraCuenta(p, cta) { p = limpio(p); if (cta === TN) return p; const c = S.copias[cta + "|" + p]; if (c) return c; if (esTN(p)) throw new Error("Esa foto de la tienda todavía no se pasó a Mercado Libre. Probá de nuevo."); const d = S.dueno[p]; return !d || d === cta ? p : "COPIA:" + p; }
 const paso = () => { S.pasos.push(JSON.stringify([...S.pend])); if (S.pasos.length > 30) S.pasos.shift(); };
-function guardarPend() { LS.set("pend", [...S.pend]); LS.set("copias", S.copias); pintarBarra(); }
+function guardarPend() { LS.set("pend", [...S.pend]); LS.set("copias", S.copias); guardarSrc(); pintarBarra(); }
+/** De las fotos de la tienda que están sin guardar o copiadas se recuerda la dirección (el número solo no alcanza). */
+function guardarSrc() { const o = {}; for (const p of [...[...S.pend.values()].flatMap(d => [...d.fotos, ...d.orig]), ...S.porta.map(x => x.p)]) if (S.src[p]) o[p] = S.src[p]; LS.set("src", o); }
+const tam = (u, t) => String(u || "").replace(/-\d+-\d+(\.\w+)$/, `-${t}$1`);
+async function bajarTN(p, t) { const u = S.src[limpio(p)]; if (!u) throw new Error("No encuentro esa foto de la tienda. Tocá actualizar."); const r = await fetch(tam(u, t), { cache: "no-store", credentials: "omit" }); if (!r.ok) throw new Error("La tienda no dio la foto"); return r.blob(); }
 
 // ── ¿es la misma imagen? (firma de 16×16, como en la PC) ──
 async function firma(p) {
@@ -92,7 +100,7 @@ async function firma(p) {
   const [g] = await DB.leer("firmas", [p]); if (g) { S.firmas.set(p, g); return g; }
   let f = null;
   try {
-    const b = S.blobs[p] || await api("/mini/" + p, undefined, { blob: true });
+    const b = S.blobs[p] || esTN(p) && await bajarTN(p, "240-0") || await api("/mini/" + p, undefined, { blob: true });
     const im = await createImageBitmap(b), c = document.createElement("canvas"), e = Math.min(1, 160 / Math.max(im.width, im.height));
     const w = c.width = Math.max(16, Math.round(im.width * e)), h = c.height = Math.max(16, Math.round(im.height * e)), x = c.getContext("2d", { willReadFrequently: true });
     x.imageSmoothingQuality = "high"; x.fillStyle = "#fff"; x.fillRect(0, 0, w, h); x.drawImage(im, 0, 0, w, h);
@@ -116,7 +124,7 @@ function misma(a, b) {
 }
 /** Si en la lista ya está esa foto (aunque tenga otro número), cuál es. */
 function yaEsta(p, l) {
-  p = limpio(p); const d = l.find(x => limpio(x) === p || Object.values(S.copias).includes(p) && ["Mikra", "Chaya"].some(c => S.copias[c + "|" + p] === limpio(x))); if (d) return d;
+  p = limpio(p); const d = l.find(x => limpio(x) === p || ["Mikra", "Chaya"].some(c => S.copias[c + "|" + p] === limpio(x))); if (d) return d;
   const f = S.firmas.get(p); return f ? l.find(x => misma(f, S.firmas.get(limpio(x)))) : undefined;
 }
 async function firmarTodas(ps, avance) {
@@ -128,20 +136,20 @@ async function firmarTodas(ps, avance) {
 }
 
 // ── fotos en pantalla ──
-const mini = p => S.local[limpio(p)] || `https://http2.mlstatic.com/D_NQ_NP_${limpio(p)}-V.webp`;
-const grande = p => S.local[limpio(p)] || `https://http2.mlstatic.com/D_NQ_NP_2X_${limpio(p)}-F.webp`;
+const mini = p => S.local[limpio(p)] || esTN(p) && tam(S.src[limpio(p)], "240-0") || `https://http2.mlstatic.com/D_NQ_NP_${limpio(p)}-V.webp`;
+const grande = p => S.local[limpio(p)] || esTN(p) && S.src[limpio(p)] || `https://http2.mlstatic.com/D_NQ_NP_2X_${limpio(p)}-F.webp`;
 document.addEventListener("error", e => {                                              // recién subida: ML tarda unos segundos en mostrarla
   const i = e.target; if (i.tagName !== "IMG" || !i.src.startsWith("https://http2")) return;
   const n = +(i.dataset.n || 0); if (n < 5) { i.dataset.n = n + 1; setTimeout(() => { i.src = i.src.split("?")[0] + "?r=" + (n + 1); }, 1500 * (n + 1)); }
 }, true);
 
 // ── leer publicaciones: lo guardado se ve ya, y se controla con ML por detrás ──
-function meter(cta, it, t) { it.t = t; S.items.set(it.id, it); for (const p of it.pics) S.dueno[p] ||= cta; for (const v of it.vars) for (const p of v.pics) S.dueno[p] ||= cta; }
+function meter(cta, it, t) { it.t = t; if (it.src) Object.assign(S.src, it.src); S.items.set(it.id, it); for (const p of it.pics) S.dueno[p] ||= cta; for (const v of it.vars) for (const p of v.pics) S.dueno[p] ||= cta; }
 async function traer(pares, edad, avance) {
   const falta = pares.filter(([, m]) => !S.items.has(m));
   (await DB.leer("items", falta.map(x => x[1]))).forEach((it, i) => it && meter(falta[i][0], it, it.t));
   const lim = Date.now() - edad, pedir = pares.filter(([, m]) => (S.items.get(m)?.t || 0) < lim), lotes = [];
-  for (const cta of ["Mikra", "Chaya"]) { const l = pedir.filter(x => x[0] === cta).map(x => x[1]); for (let i = 0; i < l.length; i += 20) lotes.push([cta, l.slice(i, i + 20)]); }
+  for (const cta of ["Mikra", "Chaya", TN]) { const l = pedir.filter(x => x[0] === cta).map(x => x[1]); for (let i = 0; i < l.length; i += 20) lotes.push([cta, l.slice(i, i + 20)]); }
   let n = 0; const mal = [];
   await tandas(lotes, 6, async ([cuenta, mlas]) => {
     try { const d = await api("/leer", { cuenta, mlas }), t = Date.now(); d.items.forEach(it => { if (it.cola) t && (it.t = 0); meter(cuenta, it, it.cola ? 0 : t); }); d.mal.forEach(m => mal.push(m)); DB.poner("items", d.items.filter(i => !i.cola).map(i => [i.id, i])); }
@@ -166,7 +174,7 @@ function login(err = "") {
   };
 }
 async function inicio() {
-  S.art = null; S.k = ""; S.color = ""; S.gen++;
+  S.art = S.full = null; S.k = ""; S.color = ""; S.gen++;
   if (!S.arts.length) S.arts = LS.get("arts", []);
   $("#app").innerHTML = `<header class="cab"><div class="fila"><h1>Fotos</h1>${btnCambios()}<button class="ico" data-a="salir" aria-label="Salir">${ic("salir")}</button></div>
     <div class="buscar">${ic("lupa")}<input id="q" type="search" placeholder="Buscar artículo" aria-label="Buscar artículo" autocomplete="off" enterkeyhint="search" value="${esc(S.q)}"><button class="ico" data-a="borrarq" aria-label="Borrar" hidden>${ic("x")}</button></div></header><main id="res"></main>`;
@@ -176,7 +184,7 @@ async function inicio() {
 }
 function pintarLista() {
   const r = $("#res"); if (!r) return; const q = norm(S.q).split(" ").filter(Boolean); $(".buscar [data-a=borrarq]").hidden = !S.q;
-  const fila = a => `<button class="art" data-a="abrir" data-k="${esc(a[0])}">${a[3] ? `<img class="ph" loading="lazy" alt="" src="https://http2.mlstatic.com/D_NQ_NP_${a[3]}-T.webp">` : `<span class="ph"></span>`}<b>${esc(a[1])}</b><span>${mil(a[2])}</span></button>`;
+  const fila = a => `<button class="art" data-a="abrir" data-k="${esc(a[0])}">${a[3] ? `<img class="ph" loading="lazy" alt="" src="${a[3].startsWith("https:") ? esc(tam(a[3], "100-0")) : `https://http2.mlstatic.com/D_NQ_NP_${a[3]}-T.webp`}">` : `<span class="ph"></span>`}<b>${esc(a[1])}</b><span>${mil(a[2])}</span></button>`;
   const l = S.arts.filter(a => q.every(p => a[0].includes(p))), rec = q.length ? [] : LS.get("rec", []).map(k => S.arts.find(a => a[0] === k)).filter(Boolean).slice(0, 5);
   r.innerHTML = !S.arts.length ? `<div class="hueso"></div><p class="nada">Preparando la lista de artículos…</p>` : !l.length ? `<p class="nada">No hay artículos con “${esc(S.q)}”</p>` :
     (rec.length ? `<h2>Últimos que abriste</h2><div class="lista">${rec.map(fila).join("")}</div><h2>Todos, por stock</h2>` : "") + `<div class="lista">${l.slice(0, 400).map(fila).join("")}</div>`;
@@ -187,13 +195,19 @@ async function abrir(k, nav = true) {
   const g = ++S.gen; S.k = k; S.color = ""; S.art = null; S.pasos = [];
   const n = S.arts.find(a => a[0] === k)?.[1] || k;
   if (nav) history.pushState({ art: k }, "");
-  $("#app").innerHTML = `<header class="cab"><div class="fila"><button class="ico" data-a="volver" aria-label="Volver">${ic("volver")}</button><h1><span id="nom">${esc(n)}</span></h1>${btnCambios()}<button class="ico" data-a="releer" aria-label="Actualizar">${ic("girar")}</button></div><div class="cols" id="cols"></div></header><main id="muro"><div class="hueso"></div><div class="hueso"></div></main>`;
-  scrollTo(0, 0); pintarBarra();
-  const pintar = a => { if (S.gen !== g) return; const antes = S.art; S.art = a; if (!antes) { const cs = coloresDe(a); verColor(cs[0]?.[0] || "*"); } else pintarCols(); };
+  $("#app").innerHTML = `<header class="cab"><div class="fila"><button class="ico" data-a="volver" aria-label="Volver">${ic("volver")}</button><h1><span id="nom">${esc(n)}</span></h1>${btnCambios()}<button class="ico" data-a="releer" aria-label="Actualizar">${ic("girar")}</button></div><div class="cols" id="cols"></div></header><div class="ver" id="ver"></div><main id="muro"><div class="hueso"></div><div class="hueso"></div></main>`;
+  scrollTo(0, 0); pintarBarra(); pintarVer();
+  const pintar = a => { if (S.gen !== g) return; const antes = S.art; S.full = a; S.art = filtrar(a); if (!antes) { const cs = coloresDe(a); verColor(cs[0]?.[0] || "*"); } else pintarCols(); };
   const [gua] = await DB.leer("arts", [k]); if (gua) pintar(gua);
   try { const d = await api("/articulo?k=" + encodeURIComponent(k)); DB.poner("arts", [[k, d.a]]); const cambio = JSON.stringify(gua?.pubs) !== JSON.stringify(d.a.pubs); pintar(d.a); if (gua && cambio && S.gen === g) verColor(S.color, true); }
   catch (e) { if (!gua && S.gen === g) $("#muro").innerHTML = `<p class="nada">${esc(e.message)}</p>`; }
   LS.set("rec", [k, ...LS.get("rec", []).filter(x => x !== k)].slice(0, 8));
+}
+/** Qué se ve (y qué se toca con "Ponerla en…" o "Igualar"): todo, solo Mercado Libre o solo la tienda. */
+const filtrar = a => S.ver === "todo" ? a : { ...a, pubs: a.pubs.filter(p => (p.cuenta === TN) === (S.ver === "tn")) };
+function pintarVer() {
+  const v = $("#ver"); if (!v) return; document.documentElement.style.setProperty("--fila", S.tam); document.documentElement.style.setProperty("--ancho", { 4: 132, 5: 104, 6: 84 }[S.tam] + "px");
+  v.innerHTML = `<div class="seg s3">${[["todo", "Todo"], ["ml", "M. Libre"], ["tn", "🛒 Tienda"]].map(([k, t]) => `<button data-a="ver" data-v="${k}" class="${S.ver === k ? "on" : ""}" aria-pressed="${S.ver === k}">${t}</button>`).join("")}</div><button class="tam" data-a="tam" aria-label="Tamaño de las fotos: ${S.tam} por fila">${ic("grilla")}${S.tam}</button>`;
 }
 function pintarCols() {
   const c = $("#cols"); if (!c || !S.art) return; const x = c.scrollLeft, con = new Set([...S.pend.values()].filter(d => d.articulo === S.art.nombre).map(d => norm(d.color)));
@@ -212,7 +226,7 @@ async function verColor(c, quieto) {
   if (!vig()) return;
   if (!hay || huellaMuro() !== antes) { if (S.arr) S.luego = true; else pintarMuro(); }
   pintarCols();
-  if (r.mal.length) avisar(`Mercado Libre no contestó por ${plural(r.mal.length, "publicación", "publicaciones")}. Tocá actualizar.`, "m");
+  if (r.mal.length) avisar(`No pude leer ${plural(r.mal.length, "publicación", "publicaciones")}. Tocá actualizar.`, "m");
   if (c !== "*" && pares.length < 60) firmarTodas(grupos().flatMap(x => x.orig));      // para reconocer repetidas al igualar
   if (!quieto) setTimeout(() => S.gen === g && portadasQueFaltan(g), 500);
 }
@@ -230,20 +244,22 @@ function pintarMuro() {
   for (const [c, st] of S.color === "*" ? coloresDe(S.art) : [[S.color, 0]]) {
     const gs = gruposDe(S.art, c); if (S.color === "*" && gs.length) h += `<div class="tit">${esc(c)} <small>${mil(st)} en stock</small></div>`;
     for (const g of gs) {
-      const d = S.pend.get(g.clave); if (d && !igualL(d.orig, g.orig)) { S.pend.delete(g.clave); perdidos++; }      // en ML cambió: no se pisa
+      if (G.has(g.clave)) continue;                                                        // producto de la tienda con varios colores: va una sola vez
+      const d = S.pend.get(g.clave); if (d && !igualL(d.orig, g.orig)) { S.pend.delete(g.clave); perdidos++; }      // cambió allá: no se pisa
       G.set(g.clave, g); h += tarjeta(g);
     }
   }
-  m.innerHTML = h || `<p class="nada">Este color no tiene fotos publicadas.</p>`;
-  if (perdidos) { avisar(`${plural(perdidos, "publicación cambió", "publicaciones cambiaron")} en Mercado Libre: descarté lo que tenías sin guardar ahí.`, "m"); guardarPend(); }
+  m.innerHTML = h || `<p class="nada">${S.ver === "tn" ? "No está en Tienda Nube." : S.ver === "ml" ? "No está en Mercado Libre." : "Este color no tiene fotos publicadas."}</p>`;
+  if (perdidos) { avisar(`${plural(perdidos, "publicación cambió", "publicaciones cambiaron")} mientras tanto: descarté lo que tenías sin guardar ahí.`, "m"); guardarPend(); }
 }
 function tarjeta(g) {
-  const f = fotosDe(g), p = !igualL(f, g.orig), sub = S.subiendo.get(g.clave) || 0;
-  const est = g.cola ? `<div class="est g">Guardando en Mercado Libre…</div>` : f.length > 12 ? `<div class="est m">Hasta 12 fotos: sacá ${f.length - 12}</div>` : p && !f.length ? `<div class="est m">Tiene que quedar al menos una foto</div>` : p ? `<div class="est">Sin guardar</div>` : "";
-  return `<section class="card ${p ? "p" : ""}" data-g="${esc(g.clave)}"><div class="enc"><div><span class="cta ${g.cuenta === "Chaya" ? "ch" : ""}">${g.cuenta}</span><span class="n">${g.rep}${g.mlas.length > 1 ? ` +${g.mlas.length - 1}` : ""}</span><div class="ta">${g.talles ? "Talle " + esc(g.talles) : "Sin talle"}</div>${est}</div>
-    ${p || g.cola || !f.length ? "" : `<button class="ico n" data-a="igualar" title="Poner estas mismas fotos en las demás de ${esc(g.color)}" aria-label="Igualar las demás publicaciones de ${esc(g.color)}">${ic("igual")}</button>`}${f.length ? `<button class="ico n" data-a="copiar" title="Copiar fotos" aria-label="Copiar fotos de esta publicación">${ic("copiar")}</button>` : ""}${p ? `<button class="ico" data-a="descartar" aria-label="Descartar cambios de esta publicación">${ic("atras")}</button>` : `<a class="ico n" href="https://articulo.mercadolibre.com.ar/MLA-${g.rep.slice(3)}" target="_blank" rel="noopener" aria-label="Ver en Mercado Libre">${ic("link")}</a>`}</div>
-    <div class="grid">${f.map((x, i) => `<button class="foto ${g.orig.includes(x) ? "" : "nu"}" data-a="foto" data-p="${esc(x)}" aria-label="Foto ${i + 1}"><img alt="" loading="lazy" draggable="false" src="${mini(x)}"><i>${i + 1}</i></button>`).join("")}${'<div class="foto sube"></div>'.repeat(sub)}${g.cola ? "" : `<button class="foto mas" data-a="agregar">${ic("mas")}${S.porta.length ? "Agregar o pegar" : "Agregar"}</button>`}</div>
-    ${p && f.length ? `<div class="pie"><button class="b" data-a="igualar">${ic("igual")}Igualar las demás de ${esc(g.color)}</button></div>` : ""}</section>`;
+  const f = fotosDe(g), p = !igualL(f, g.orig), sub = S.subiendo.get(g.clave) || 0, tn = g.cuenta === TN, max = tope(g.cuenta);
+  const est = g.cola ? `<span class="est g">Guardando…</span>` : f.length > max ? `<span class="est m">Hasta ${max} fotos: sacá ${f.length - max}</span>` : p && !f.length ? `<span class="est m">Tiene que quedar al menos una foto</span>` : p ? `<span class="est">Sin guardar</span>` : "";
+  const cs = tn ? [...new Set((S.full.pubs.find(x => x.rep === g.rep)?.mla2skus[g.rep] || []).map(k => S.full.colores[k]).filter(Boolean))] : [];
+  const url = tn ? /^https:\/\/www\.mikra\.com\.ar\//.test(g.url || "") ? g.url : "https://www.mikra.com.ar/" : `https://articulo.mercadolibre.com.ar/MLA-${g.rep.slice(3)}`;
+  return `<section class="card ${p ? "p" : ""}" data-g="${esc(g.clave)}"><div class="enc"><div><div class="n">${chapa(g.cuenta)}${nombreDe(g)}</div><div class="ta">${g.talles ? "Talle " + esc(g.talles) : "Sin talle"}${est}</div>${cs.length > 1 ? `<div class="n">Mismas fotos para: ${esc(cs.join(", "))}</div>` : ""}</div>
+    ${g.cola || !f.length ? "" : `<button class="ico su" data-a="agregar" title="Agregar o pegar fotos" aria-label="Agregar o pegar fotos">${ic("mas")}</button><button class="ico n" data-a="igualar" title="Poner estas mismas fotos en las demás de ${esc(g.color)}" aria-label="Igualar las demás publicaciones de ${esc(g.color)}">${ic("igual")}</button>`}${f.length ? `<button class="ico n" data-a="copiar" title="Copiar fotos" aria-label="Copiar fotos de esta publicación">${ic("copiar")}</button>` : ""}${p ? `<button class="ico" data-a="descartar" aria-label="Descartar cambios de esta publicación">${ic("atras")}</button>` : `<a class="ico n" href="${esc(url)}" target="_blank" rel="noopener" aria-label="Ver en ${tn ? "la tienda" : "Mercado Libre"}">${ic("link")}</a>`}</div>
+    <div class="grid">${f.map((x, i) => `<button class="foto ${g.orig.includes(x) ? "" : "nu"}" data-a="foto" data-p="${esc(x)}" aria-label="Foto ${i + 1}"><img alt="" loading="lazy" draggable="false" src="${esc(mini(x))}"><i>${i + 1}</i></button>`).join("")}${'<div class="foto sube"></div>'.repeat(sub)}${g.cola || f.length || sub ? "" : `<button class="foto mas" data-a="agregar" aria-label="Agregar o pegar fotos">${ic("mas")}${S.porta.length ? "Pegar" : "Agregar"}</button>`}</div></section>`;
 }
 const tarjetaDe = c => $$(".card").find(e => e.dataset.g === c);
 function repintar(g) { const e = tarjetaDe(g.clave); if (e) { const t = document.createElement("template"); t.innerHTML = tarjeta(g); e.replaceWith(t.content.firstChild); } }
@@ -268,17 +284,19 @@ const preguntar = (t, sub, si, cl = "a") => new Promise(ok => { let r = false; c
 
 // ── una foto ──
 function verFoto(g, p) {
+  let que = "color";
   const dib = () => { const f = fotosDe(g), i = f.indexOf(p); if (i < 0) { history.back(); return; }
-    const pon = (t, a, x = "") => `<div class="pon"><b>${t}</b>${x}<div>${[["1ª", 0], ["2ª", 1], ["3ª", 2], ["Última", ""]].map(([n, v]) => `<button class="b" data-pon="${a}" data-v="${v}">${n}</button>`).join("")}</div></div>`;
-    $(".hoja", v).innerHTML = `${cabHoja(`Foto ${i + 1} de ${f.length}`, `${g.cuenta} · ${esc(g.color)} · Talle ${esc(g.talles)}`)}<img class="gran" alt="" src="${grande(p)}">` + (g.cola ? `<p class="nada">Se está guardando. En unos segundos la podés cambiar.</p>` :
+    const op = [["color", `Todo ${esc(g.color)}`], ...(g.cuenta === TN ? [] : [["pub", "Toda esta publicación"]]), ["todo", "Todo el artículo"]];
+    $(".hoja", v).innerHTML = `${cabHoja(`Foto ${i + 1} de ${f.length}`, `${g.cuenta} · ${esc(g.color)}${g.talles ? " · Talle " + esc(g.talles) : ""}`)}<img class="gran" alt="" src="${esc(grande(p))}">` + (g.cola ? `<p class="nada">Se está guardando. En unos segundos la podés cambiar.</p>` :
       `<div class="tres cinco"><button data-m="0" ${i ? "" : "disabled"}>${ic("estrella")}Portada</button><button data-m="${i - 1}" ${i ? "" : "disabled"}>${ic("izq")}Antes</button><button data-m="${i + 1}" ${i < f.length - 1 ? "" : "disabled"}>${ic("der")}Después</button><button data-m="c">${ic("copiar")}Copiar</button><button class="r" data-m="x">${ic("basura")}Sacar</button></div>` +
-      pon(`Ponerla en todo ${esc(g.color)}`, "color") + pon("Ponerla en todos los colores de esta publicación", "pub") + pon("Ponerla en TODO el artículo", "todo")); };
+      `<div class="pon"><b>Ponerla también en</b><div class="seg ${op.length > 2 ? "s3" : ""}">${op.map(([k, t]) => `<button data-que="${k}" class="${k === que ? "on" : ""}">${t}</button>`).join("")}</div><div class="cu">${[["1ª", 0], ["2ª", 1], ["3ª", 2], ["Última", ""]].map(([n, x]) => `<button class="b" data-pon data-v="${x}">${n}</button>`).join("")}</div>${S.ver === "todo" ? "" : `<small>Solo en ${S.ver === "tn" ? "Tienda Nube" : "Mercado Libre"}, que es lo que estás viendo.</small>`}</div>`); };
   const v = hoja(""); dib();
   v.addEventListener("click", async e => {
-    const m = e.target.closest("[data-m]"), q = e.target.closest("[data-pon]");
+    const m = e.target.closest("[data-m]"), q = e.target.closest("[data-pon]"), w = e.target.closest("[data-que]");
+    if (w) { que = w.dataset.que; $$("[data-que]", v).forEach(b => b.classList.toggle("on", b === w)); }
     if (m?.dataset.m === "c") { await cerrar(); copiar(g, [p]); return; }
     if (m) { const f = [...fotosDe(g)], i = f.indexOf(p); paso(); if (m.dataset.m === "x") f.splice(i, 1); else { f.splice(i, 1); f.splice(+m.dataset.m, 0, p); } cambiar(g, f); if (m.dataset.m === "x") history.back(); else dib(); }
-    if (q) { const pos = q.dataset.v === "" ? null : +q.dataset.v, que = q.dataset.pon; await cerrar(); ponerEn(g, p, pos, que); }
+    if (q) { const pos = q.dataset.v === "" ? null : +q.dataset.v; await cerrar(); ponerEn(g, p, pos, que); }
   });
 }
 function cambiar(g, f) { ponerFotos(g, f); repintar(g); guardarPend(); pintarCols(); }
@@ -291,29 +309,48 @@ async function ponerEn(g, ps, pos, que, pegar) {
     if (que !== "color" && que !== "aca") avisar("Preparando las fotos…");
     if (que !== "aca") {
       const r = await traer(cs.flatMap(c => mlasDe(sub, c)).filter((x, i, l) => l.findIndex(y => y[1] === x[1]) === i), 300000);
-      if (r.mal.length) throw new Error(`Mercado Libre no contestó por ${plural(r.mal.length, "publicación", "publicaciones")}. Probá de nuevo.`);
+      if (r.mal.length) throw new Error(`No pude leer ${plural(r.mal.length, "publicación", "publicaciones")}. Probá de nuevo.`);
     }
     let gs = cs.flatMap(c => gruposDe(sub, c)); if (que === "aca") gs = gs.filter(x => x.clave === g.clave);
     if (!gs.length) throw new Error("Esa publicación cambió recién. Probá de nuevo.");
     const mal = await firmarTodas([...ps, ...gs.flatMap(fotosDe)], (n, t) => { if (n % 60 === 0) avisar(`Comparando las fotos… ${n} de ${t}`); });
     if (ps.some(p => !S.firmas.get(limpio(p)))) throw new Error("No pude abrir esa foto para compararla. Probá de nuevo."); if (S.k !== gen) return;
-    paso(); let n = 0, ya = 0, llenos = 0, cola = 0;
+    await aML(ps, gs); if (S.k !== gen) return;
+    paso(); let n = 0, ya = 0, llenos = 0, cola = 0; const vistos = new Set();
     for (const x of gs) {
-      if (x.cola) { cola++; continue; } const f = fotosDe(x); let nu = [...f];
+      if (vistos.has(x.clave)) continue; vistos.add(x.clave); if (x.cola) { cola++; continue; } const f = fotosDe(x); let nu = [...f];
       ps.forEach((p, i) => { const y = yaEsta(p, nu); if (!(y && pegar && pos == null)) nu = ubicar(nu, y || paraCuenta(p, x.cuenta), pos == null ? null : pos + i); });
-      if (igualL(nu, f)) { ya++; continue; } if (nu.length > 12) { llenos++; continue; } ponerFotos(x, nu); n++;
+      if (igualL(nu, f)) { ya++; continue; } if (nu.length > tope(x.cuenta)) { llenos++; continue; } ponerFotos(x, nu); n++;
     }
     if (!n) S.pasos.pop(); pintarMuro(); guardarPend(); pintarCols(); const una = ps.length === 1;
-    avisar((n ? (que === "aca" ? "Listo." : `${una ? "Puesta" : "Puestas"} en ${plural(n, "grupo", "grupos")}.`) + " Falta Guardar." : llenos || cola ? "" : una ? "Ya estaba." : "Ya estaban.") + (llenos ? ` ${que === "aca" ? "No entran" : `En ${llenos} no entran`}: el máximo es 12 fotos.` : "") + (cola ? (que === "aca" ? " Se está guardando: esperá unos segundos." : ` ${cola} se están guardando.`) : "") + (mal ? ` ${plural(mal, "foto no se pudo", "fotos no se pudieron")} comparar: fijate que no quede repetida.` : ""), n ? "v" : llenos ? "m" : "");
+    avisar((n ? (que === "aca" ? "Listo." : `${una ? "Puesta" : "Puestas"} en ${plural(n, "grupo", "grupos")}.`) + " Falta Guardar." : llenos || cola ? "" : una ? "Ya estaba." : "Ya estaban.") + (llenos ? ` ${que === "aca" ? "No entran" : `En ${llenos} no entran`}: el máximo es ${que === "aca" ? tope(g.cuenta) : 12} fotos.` : "") + (cola ? (que === "aca" ? " Se está guardando: esperá unos segundos." : ` ${cola} se están guardando.`) : "") + (mal ? ` ${plural(mal, "foto no se pudo", "fotos no se pudieron")} comparar: fijate que no quede repetida.` : ""), n ? "v" : llenos ? "m" : "");
   } catch (e) { avisar(e.message, "m"); } finally { S.ocupado = false; }
 }
+/** Fotos de la tienda que van a publicaciones de Mercado Libre: se suben a las dos cuentas (una sola vez). No toca ninguna publicación. */
+async function aML(ps, gs) {
+  const ml = gs.filter(x => x.cuenta !== TN), f = [...new Set(ps.map(limpio))].filter(p => esTN(p) && !(S.copias["Mikra|" + p] && S.copias["Chaya|" + p]) && ml.some(x => !yaEsta(p, fotosDe(x).concat(x.orig))));
+  if (!f.length) return; avisar(`Pasando ${plural(f.length, "foto", "fotos")} de la tienda a Mercado Libre…`);
+  await tandas(f, 2, async p => { const b = await achicar(await bajarTN(p, "1024-1024"), "la foto de la tienda"), d = await api("/subir", b, { crudo: true }); await subida(d, b); S.copias["Mikra|" + p] = d.Mikra; S.copias["Chaya|" + p] = d.Chaya; });
+}
+/** Recién subida a las dos cuentas: se ve ya (desde el teléfono) y se sabe que las dos son la misma. */
+async function subida(d, b) {
+  const u = URL.createObjectURL(b); S.local[d.Mikra] = S.local[d.Chaya] = u; S.blobs[d.Mikra] = S.blobs[d.Chaya] = b; await Promise.all([firma(d.Mikra), firma(d.Chaya)]);
+  S.dueno[d.Mikra] = "Mikra"; S.dueno[d.Chaya] = "Chaya"; S.copias["Chaya|" + d.Mikra] = d.Chaya; S.copias["Mikra|" + d.Chaya] = d.Mikra;
+}
+/** Si hay de las dos (Mercado Libre y tienda), pregunta en cuáles. */
+function pedirIgualar(g) {
+  const gs = gruposDe(S.art, g.color).filter(x => x.clave !== g.clave), t = gs.filter(x => x.cuenta === TN).length, m = gs.length - t; if (!t || !m) return igualar(g);
+  const v = hoja(`${cabHoja("Poner estas mismas fotos en…", `Las de ${esc(g.color)} quedan iguales y en el mismo orden.`)}<div class="ops"><button class="b x" data-d="tn">🛒 Tienda Nube (${t})</button><button class="b x" data-d="ml">${g.cuenta === TN ? "" : "Las demás de "}Mercado Libre (${m})</button><button class="b x a" data-d="todo">En todas (${gs.length})</button></div>`);
+  v.addEventListener("click", async e => { const b = e.target.closest("[data-d]"); if (b) { await cerrar(); igualar(g, b.dataset.d); } });
+}
 /** Las demás publicaciones de este color quedan con las mismas fotos y en el mismo orden. */
-async function igualar(g) {
+async function igualar(g, donde = "todo") {
   if (S.ocupado) return; S.ocupado = true;
   try {
-    const gs = gruposDe(S.art, g.color).filter(x => x.clave !== g.clave && !x.cola); if (!gs.length) return avisar("No hay otras publicaciones de este color");
+    const gs = gruposDe(S.art, g.color).filter(x => x.clave !== g.clave && !x.cola && (donde === "todo" || (x.cuenta === TN) === (donde === "tn"))), gen = S.k; if (!gs.length) return avisar("No hay otras publicaciones de este color");
     await firmarTodas([...fotosDe(g), ...gs.flatMap(x => [...fotosDe(x), ...x.orig])]);
     if (fotosDe(g).some(p => !S.firmas.get(limpio(p)))) throw new Error("No pude abrir todas las fotos para compararlas. Probá de nuevo.");
+    await aML(fotosDe(g), gs); if (S.k !== gen) return;
     paso(); let n = 0;
     for (const x of gs) { const f = fotosDe(x), nu = []; for (const p of fotosDe(g)) { const y = yaEsta(p, f.concat(x.orig)) || paraCuenta(p, x.cuenta); if (!nu.includes(y)) nu.push(y); } if (!igualL(nu, f)) { ponerFotos(x, nu); n++; } }
     if (!n) S.pasos.pop(); pintarMuro(); guardarPend(); pintarCols(); avisar(n ? `Igualadas ${plural(n, "publicación", "publicaciones")}. Falta Guardar.` : "Ya estaban iguales", n ? "v" : "");
@@ -325,15 +362,15 @@ const MAXP = 40;
 function copiar(g, ps) {
   const otra = g.cuenta === "Mikra" ? "Chaya" : "Mikra", t = Date.now(), nu = ps.map(x => { const p = limpio(x), cta = S.dueno[p] || (x.startsWith("COPIA:") ? otra : g.cuenta); S.dueno[p] ||= cta; return { p, cta, art: S.art.nombre, color: g.color, t }; });
   const habia = S.porta.length, sacar = new Set(nu.map(x => x.p)); S.porta = [...nu, ...S.porta.filter(x => !sacar.has(x.p))].slice(0, MAXP); guardarPorta(); guardarPend();
-  if (!habia) pintarMuro();                                                               // aparece "Agregar o pegar"
-  avisar(`${ps.length === 1 ? "Foto copiada" : `${ps.length} fotos copiadas`}. Andá a otro color o artículo y tocá “Agregar o pegar”.`, "v");
+  if (!habia && $(".mas")) pintarMuro();                                                               // aparece "Pegar"
+  avisar(`${ps.length === 1 ? "Foto copiada" : `${ps.length} fotos copiadas`}. Andá a otro color o artículo y tocá el +.`, "v");
   firmarTodas(S.porta.map(x => x.p)).then(() => {                                         // la misma foto copiada de otra publicación: queda una sola
     const l = []; for (const x of S.porta) if (!l.some(y => misma(S.firmas.get(x.p), S.firmas.get(y.p)))) l.push(x);
     if (l.length < S.porta.length && !pila.length) { S.porta = l; guardarPorta(); }
   });
 }
-const guardarPorta = () => LS.set("porta", S.porta);
-const cuadro = (p, k, n) => `<button class="foto el ${n ? "si" : ""}" data-e="${k}" aria-pressed="${!!n}" aria-label="Foto ${k + 1}"><img alt="" loading="lazy" draggable="false" src="${mini(p)}">${n ? `<i>${n}</i>` : ""}</button>`;
+const guardarPorta = () => { LS.set("porta", S.porta); guardarSrc(); };
+const cuadro = (p, k, n) => `<button class="foto el ${n ? "si" : ""}" data-e="${k}" aria-pressed="${!!n}" aria-label="Foto ${k + 1}"><img alt="" loading="lazy" draggable="false" src="${esc(mini(p))}">${n ? `<i>${n}</i>` : ""}</button>`;
 /** Marca y desmarca sin volver a dibujar las imágenes. */
 function marcar(v, sel) { $$("[data-e]", v).forEach(b => { const n = sel.indexOf(+b.dataset.e) + 1; b.classList.toggle("si", !!n); b.setAttribute("aria-pressed", !!n); let i = $("i", b); if (n) { if (!i) b.append(i = document.createElement("i")); i.textContent = n; } else i?.remove(); }); }
 /** Elegir cuáles copiar de una publicación. */
@@ -371,8 +408,8 @@ function agregar(g) {
 }
 
 // ── subir del teléfono ──
-async function achicar(file) {
-  let im; try { im = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch { throw new Error(`No pude abrir “${file.name}”. Probá con una foto JPG o PNG.`); }
+async function achicar(file, nom = `“${file.name}”`) {
+  let im; try { im = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch { throw new Error(`No pude abrir ${nom}. Probá con una foto JPG o PNG.`); }
   const e = Math.min(1, 1920 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width * e); c.height = Math.round(im.height * e);
   if (Math.max(im.width, im.height) < 500) throw new Error("Esa foto es muy chica: Mercado Libre pide 500 píxeles o más.");
   const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = "high"; x.drawImage(im, 0, 0, c.width, c.height); im.close();
@@ -380,30 +417,29 @@ async function achicar(file) {
 }
 $("#archivo").onchange = async e => {
   const fs = [...e.target.files], cl = S.para, art = S.art; e.target.value = ""; let g = G.get(cl); if (!g || !fs.length) return;
-  if (fotosDe(g).length + fs.length > 12) return avisar(`Entran hasta 12 fotos: acá podés agregar ${Math.max(0, 12 - fotosDe(g).length)}.`, "m");
+  const max = tope(g.cuenta); if (fotosDe(g).length + fs.length > max) return avisar(`Entran hasta ${max} fotos: acá podés agregar ${Math.max(0, max - fotosDe(g).length)}.`, "m");
   const marca = d => { S.subiendo.set(cl, Math.max(0, (S.subiendo.get(cl) || 0) + d)); if (G.has(cl)) repintar(G.get(cl)); }; marca(fs.length);
   const ids = new Array(fs.length); let mal = "";
-  await tandas(fs.map((f, i) => [f, i]), 2, async ([f, i]) => { try { const b = await achicar(f), d = await api("/subir", b, { crudo: true }), u = URL.createObjectURL(b);
-      S.local[d.Mikra] = S.local[d.Chaya] = u; S.blobs[d.Mikra] = S.blobs[d.Chaya] = b; await Promise.all([firma(d.Mikra), firma(d.Chaya)]); S.dueno[d.Mikra] = "Mikra"; S.dueno[d.Chaya] = "Chaya"; S.copias["Chaya|" + d.Mikra] = d.Chaya; S.copias["Mikra|" + d.Chaya] = d.Mikra; ids[i] = d; } catch (x) { mal = x.message; } });
+  await tandas(fs.map((f, i) => [f, i]), 2, async ([f, i]) => { try { const b = await achicar(f), d = await api("/subir", b, { crudo: true }); await subida(d, b); ids[i] = d; } catch (x) { mal = x.message; } });
   S.subiendo.delete(cl); const ok = ids.filter(Boolean);
-  if (S.art === art || S.art?.nombre === art.nombre) { g = gruposDe(S.art, g.color).find(x => x.clave === cl) || g; if (ok.length) { paso(); ponerFotos(g, [...fotosDe(g), ...ok.map(d => d[g.cuenta])]); } if (G.has(cl)) repintar(G.get(cl)); guardarPend(); pintarCols(); }
+  if (S.art === art || S.art?.nombre === art.nombre) { g = gruposDe(S.art, g.color).find(x => x.clave === cl) || g; if (ok.length) { paso(); ponerFotos(g, [...fotosDe(g), ...ok.map(d => d[g.cuenta] || d.Mikra)]); } if (G.has(cl)) repintar(G.get(cl)); guardarPend(); pintarCols(); }
   else if (ok.length) mal = "Cambiaste de artículo mientras subía: esas fotos no quedaron puestas.";
   mal ? avisar(mal, "m") : avisar(`${plural(ok.length, "foto agregada", "fotos agregadas")} al final. Arrastrala a su lugar.`, "v");
 };
 
 // ── guardar ──
 function revisar() {
-  const ds = [...S.pend.values()].filter(d => d.fotos.length && d.fotos.length <= 12), no = S.pend.size - ds.length; if (!ds.length) return avisar("Cada publicación tiene que quedar con entre 1 y 12 fotos", "m");
-  const f = (d, i) => `<label class="g2"><span class="l"><input type="checkbox" checked data-i="${i}"><span><b>${esc(d.color)}</b> · ${esc(d.articulo)}<br><span class="cta ${d.cuenta === "Chaya" ? "ch" : ""}">${d.cuenta}</span>${d.rep} · Talle ${esc(d.talles)}</span></span>
-    <span class="tira">${d.fotos.map(p => `<img alt="" loading="lazy" class="${d.orig.includes(p) ? "" : "nu"}" src="${mini(p)}">`).join("")}${d.orig.filter(p => !d.fotos.includes(p)).map(p => `<img alt="" loading="lazy" class="sa" src="${mini(p)}">`).join("")}</span></label>`;
+  const ds = [...S.pend.values()].filter(d => d.fotos.length && d.fotos.length <= tope(d.cuenta)), no = S.pend.size - ds.length; if (!ds.length) return avisar("Cada publicación tiene que quedar con al menos una foto (hasta 12 en Mercado Libre)", "m");
+  const f = (d, i) => `<label class="g2"><span class="l"><input type="checkbox" checked data-i="${i}"><span><b>${esc(d.color)}</b> · ${esc(d.articulo)}<br>${chapa(d.cuenta)}${nombreDe(d)} · Talle ${esc(d.talles)}</span></span>
+    <span class="tira">${d.fotos.map(p => `<img alt="" loading="lazy" class="${d.orig.includes(p) ? "" : "nu"}" src="${esc(mini(p))}">`).join("")}${d.orig.filter(p => !d.fotos.includes(p)).map(p => `<img alt="" loading="lazy" class="sa" src="${esc(mini(p))}">`).join("")}</span></label>`;
   const v = hoja(`${cabHoja("Así van a quedar", `Borde verde: foto que entra. Rojo: foto que sale.${no ? ` ${no} quedan afuera por la cantidad de fotos.` : ""}`)}${ds.map(f).join("")}<button class="b r x" id="desc">Descartar todos los cambios</button><div class="fin"><button class="b v" id="ok"></button></div>`);
-  const cuenta = () => { const n = $$("input:checked", v).length; $("#ok", v).textContent = `Guardar ${n} en Mercado Libre`; $("#ok", v).disabled = !n; }; cuenta(); v.onchange = cuenta;
+  const cuenta = () => { const n = $$("input:checked", v).length; const c = new Set($$("input:checked", v).map(i => ds[+i.dataset.i].cuenta === TN ? "Tienda Nube" : "Mercado Libre")); $("#ok", v).textContent = `Guardar ${n}${c.size ? " en " + (c.size > 1 ? "ML y Tienda Nube" : [...c][0]) : ""}`; $("#ok", v).disabled = !n; }; cuenta(); v.onchange = cuenta;
   $("#desc", v).onclick = async () => { await cerrar(); paso(); S.pend.clear(); if (S.art) { pintarMuro(); pintarCols(); } guardarPend(); avisar("Cambios descartados"); };
   $("#ok", v).onclick = async () => {
     const b = $("#ok", v), el = $$("input:checked", v).map(i => ds[+i.dataset.i]); b.disabled = true; b.textContent = "Mandando…"; const hechos = [];
     try {
       const arts = Map.groupBy ? Map.groupBy(el, d => d.articulo) : el.reduce((m, d) => m.set(d.articulo, [...(m.get(d.articulo) || []), d]), new Map());
-      for (const [articulo, gs] of arts) for (let i = 0; i < gs.length; i += 600) { const t = gs.slice(i, i + 600); await api("/guardar", { articulo, grupos: t.map(({ cuenta, mlas, vars, orig, fotos, color }) => ({ cuenta, mlas, vars, orig, fotos, color })) }, { unaVez: true }); hechos.push(...t); }
+      for (const [articulo, gs] of arts) for (let i = 0; i < gs.length; i += 600) { const t = gs.slice(i, i + 600); await api("/guardar", { articulo, grupos: t.map(({ cuenta, mlas, vars, orig, fotos, color }) => ({ cuenta, mlas, vars, orig, fotos, color, ...(cuenta === TN ? { origen: Object.fromEntries(fotos.filter(p => esTN(p) && !orig.includes(p)).map(p => [p, S.src[p]])) } : {}) })) }, { unaVez: true }); hechos.push(...t); }
     } catch (e) { avisar(e.message, "m"); }
     for (const d of hechos) { S.pend.delete(d.clave); for (const m of d.mlas) { const it = S.items.get(m); if (!it) continue; it.cola = 1; it.t = 0; if (d.vars) it.vars.forEach(x => { if ((d.vars[m] || []).includes(x.id)) x.pics = [...d.fotos]; }); else it.pics = [...d.fotos]; } }
     if (hechos.length) { S.pasos = []; guardarPend(); if (S.art) { pintarMuro(); pintarCols(); } await cerrar(); avisar("Mandado. Podés seguir o cerrar la app: se guarda igual.", "v"); mirar(true); } else cuenta();
@@ -429,7 +465,7 @@ function pintarCambios() {
   c.innerHTML = S.cambios.map(l => { const n = l.n, t = l.mlas.length, h = (n.ok || 0) + (n.error || 0), act = n.cola || n.haciendo, f = new Date(l.t);
     return `<div class="lote"><b>${esc(l.articulo)}</b> · ${esc(l.colores)}<div class="n">${f.toLocaleDateString("es-AR", { day: "numeric", month: "numeric" })} ${f.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}${l.deshace ? " · Volver atrás" : ""}</div>
     ${act ? `<progress max="${t}" value="${h}"></progress>` : ""}<div class="e ${act ? "a" : n.error ? "r" : "v"}">${act ? `Guardando… ${h} de ${t}` : n.error ? `${n.ok || 0} guardadas, ${n.error} con error` : `Guardado en ${plural(t, "publicación", "publicaciones")}`}${l.deshecho ? " · deshecho" : ""}</div>
-    ${l.errores.slice(0, 5).map(e => `<p>${e.mla}: ${esc(e.det)}</p>`).join("")}${act ? "" : `<div class="pie">${n.error ? `<button class="b" data-a="reint" data-l="${l.id}">Reintentar</button>` : ""}${n.ok && !l.deshecho ? `<button class="b" data-a="desha" data-l="${l.id}">${ic("atras")}Deshacer</button>` : ""}</div>`}</div>`; }).join("") || `<p class="nada">Todavía no guardaste nada desde la app.</p>`;
+    ${l.errores.slice(0, 5).map(e => `<p>${esc(S.items.get(e.mla)?.nombre || e.mla)}: ${esc(e.det)}</p>`).join("")}${act ? "" : `<div class="pie">${n.error ? `<button class="b" data-a="reint" data-l="${l.id}">Reintentar</button>` : ""}${n.ok && !l.deshecho ? `<button class="b" data-a="desha" data-l="${l.id}">${ic("atras")}Deshacer</button>` : ""}</div>`}</div>`; }).join("") || `<p class="nada">Todavía no guardaste nada desde la app.</p>`;
   S.visto = Math.max(S.visto, ...S.cambios.map(l => l.id), 0); LS.set("visto", S.visto);
 }
 
@@ -446,7 +482,7 @@ function levantar() {
   D.f.classList.add("hue"); navigator.vibrate?.(12); try { D.f.setPointerCapture(D.id); } catch {} D.raf = requestAnimationFrame(seguir);
 }
 function seguir() {
-  if (!D?.v) return; D.v.style.transform = `translate(${D.cx - D.dx}px,${D.cy - D.dy - (D.tocar ? 14 : 0)}px) scale(1.08)`;
+  if (!D?.v) return; D.v.style.transform = `translate(${D.cx - D.dx}px,${D.cy - D.dy - (D.tocar ? 14 : 0)}px) scale(${D.tocar ? 1.3 : 1.08})`;
   const b = 90, h = innerHeight; if (D.cy < b + 60) scrollBy(0, -9); else if (D.cy > h - b) scrollBy(0, 9);
   const ts = $$(".foto[data-p]", D.grid); let mejor = null, dm = 1e9;
   for (const t of ts) { const r = t.getBoundingClientRect(), d = Math.hypot(D.cx - r.left - r.width / 2, D.cy - r.top - r.height / 2); if (d < dm) { dm = d; mejor = t; } }
@@ -478,20 +514,22 @@ document.addEventListener("click", async e => {
   const a = b.dataset.a, g = G.get(b.closest(".card")?.dataset.g);
   if (a === "abrir") abrir(b.dataset.k); else if (a === "volver" || a === "cerrar") history.back(); else if (a === "color") verColor(b.dataset.c);
   else if (a === "foto") verFoto(g, b.dataset.p); else if (a === "agregar") agregar(g); else if (a === "copiar") elegirCopiar(g);
-  else if (a === "descartar") { paso(); cambiar(g, g.orig); } else if (a === "igualar") igualar(g);
+  else if (a === "descartar") { paso(); cambiar(g, g.orig); } else if (a === "igualar") pedirIgualar(g);
+  else if (a === "ver") { if (S.ver === b.dataset.v) return; S.ver = b.dataset.v; LS.set("ver", S.ver); pintarVer(); if (S.full) { S.art = filtrar(S.full); const cs = coloresDe(S.art); verColor(S.color === "*" || cs.some(c => c[0] === S.color) ? S.color : cs[0]?.[0] || "*"); } }
+  else if (a === "tam") { S.tam = S.tam >= 6 ? 4 : S.tam + 1; LS.set("tam", S.tam); pintarVer(); }
   else if (a === "paso") { S.pend = new Map(JSON.parse(S.pasos.pop() || "[]")); pintarMuro(); guardarPend(); pintarCols(); } else if (a === "revisar") revisar();
-  else if (a === "releer") { avisar("Actualizando…"); await verColor(S.color, true); avisar("Al día con Mercado Libre", "v"); }
+  else if (a === "releer") { avisar("Actualizando…"); await verColor(S.color, true); avisar("Todo al día", "v"); }
   else if (a === "borrarq") { S.q = $("#q").value = ""; pintarLista(); $("#q").focus(); } else if (a === "verclave") { const c = $("#clave"); c.type = c.type === "password" ? "text" : "password"; }
   else if (a === "cambios") { hojaC = hoja(`${cabHoja("Cambios mandados", "Deshacer vuelve a las fotos que había antes de ese guardado.")}<div id="lc"></div>`, () => { hojaC = null; pintarBarra(); }); pintarCambios(); mirar(); }
   else if (a === "desha") { if (await preguntar("¿Volver atrás?", "Esas publicaciones vuelven a las fotos que tenían antes de este guardado.", "Sí, deshacer")) try { await api("/deshacer", { lote: +b.dataset.l }, { unaVez: true }); mirar(true); } catch (x) { avisar(x.message, "m"); } }
   else if (a === "reint") try { await api("/reintentar", { lote: +b.dataset.l }, { unaVez: true }); mirar(true); } catch (x) { avisar(x.message, "m"); }
-  else if (a === "salir") { if (await preguntar("¿Salir de la app?", S.pend.size ? "Lo que tenés sin guardar en este teléfono se pierde." : "Para volver a entrar vas a necesitar la clave.", "Salir", "r")) { try { await api("/salir", {}); } catch {} for (const k of ["sesion", "pend", "arts", "rec", "copias", "porta"]) LS.del(k); S.pend.clear(); S.porta = []; S.arts = []; S.tArts = 0; S.items.clear(); DB.vaciar(); login(); } }
+  else if (a === "salir") { if (await preguntar("¿Salir de la app?", S.pend.size ? "Lo que tenés sin guardar en este teléfono se pierde." : "Para volver a entrar vas a necesitar la clave.", "Salir", "r")) { try { await api("/salir", {}); } catch {} for (const k of ["sesion", "pend", "arts", "rec", "copias", "porta", "src"]) LS.del(k); S.pend.clear(); S.porta = []; S.arts = []; S.tArts = 0; S.items.clear(); DB.vaciar(); login(); } }
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && LS.get("sesion") && !S.arr) { mirar(); if (S.art && !pila.length) verColor(S.color, true); } });
 addEventListener("keydown", e => { if (e.key === "Escape" && pila.length) history.back(); if ((e.ctrlKey || e.metaKey) && e.key === "z" && S.pasos.length && !pila.length && e.target.tagName !== "INPUT") $("[data-a=paso]")?.click(); });
 
 // ── arranque ──
-S.pend = new Map(LS.get("pend", [])); S.copias = LS.get("copias", {}); S.porta = LS.get("porta", []); S.visto = LS.get("visto", 0);
+S.pend = new Map(LS.get("pend", [])); S.copias = LS.get("copias", {}); S.porta = LS.get("porta", []); S.visto = LS.get("visto", 0); S.src = LS.get("src", {}); S.ver = LS.get("ver", "todo"); S.tam = [4, 5, 6].includes(LS.get("tam")) ? LS.get("tam") : 5;
 for (const [k, v] of Object.entries(S.copias)) S.dueno[v] = k.split("|")[0];
 for (const x of S.porta) S.dueno[x.p] ||= x.cta;                                          // de qué cuenta es cada copiada
 history.replaceState({}, "");
