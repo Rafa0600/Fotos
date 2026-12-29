@@ -160,13 +160,31 @@ async function traer(pares, edad, avance) {
   return { pedidas: pedir.length, mal };
 }
 
+// ── instalar como app ──
+let _inst = null;
+const instalada = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const btnInstalar = () => `<button class="inst" data-a="instalar" ${instalada() ? "hidden" : ""}><img src="icon-192.png" alt=""><span><b>Instalar la app</b><small>Queda con su ícono, como cualquier otra</small></span><span class="b a">Instalar</span></button>`;
+const verInstalar = si => $$(".inst").forEach(b => b.hidden = !si);
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); _inst = e; verInstalar(true); });
+addEventListener("appinstalled", () => { _inst = null; verInstalar(false); avisar("Instalada. Buscá el ícono Fotos en tu celular.", "v"); });
+/** Si el navegador lo permite, sale su cartel de instalar; si no, se explica dónde está en ESE navegador. */
+async function instalar() {
+  if (_inst) { const e = _inst; _inst = null; e.prompt(); await e.userChoice; return; }
+  const u = navigator.userAgent, li = l => `<ol class="pasos">${l.map(x => `<li>${x}</li>`).join("")}</ol>`;
+  const ios = /iPhone|iPad/.test(u), sam = /SamsungBrowser/.test(u), dentro = /; wv\)|FBAN|FBAV|Instagram|WhatsApp/.test(u);
+  hoja(cabHoja("Instalar la app") + (dentro ? `<p>Esta ventana es de otra aplicación y no deja instalar.</p>` + li(["Tocá los tres puntitos <b>⋮</b>", "Elegí <b>Abrir en Chrome</b>", "Ahí tocá de nuevo <b>Instalar</b>"])
+    : ios ? li(["Abrila en <b>Safari</b>", "Tocá el botón <b>Compartir</b>", "Elegí <b>Agregar a inicio</b>"])
+    : sam ? li(["Tocá las tres rayitas <b>☰</b>, abajo a la derecha", "Elegí <b>Agregar página a</b>", "Tocá <b>Pantalla de inicio</b> (o <b>Aplicaciones</b>)"])
+    : li(["Tocá los tres puntitos <b>⋮</b>, arriba a la derecha", "Elegí <b>Agregar a la pantalla principal</b> o <b>Instalar app</b>", "Confirmá con <b>Instalar</b>"]) + `<p class="nota">Si dice “Abrir Fotos”, ya la tenés instalada: buscá el ícono en el celular.</p>`));
+}
+
 // ══ pantallas ══
 function login(err = "") {
   S.art = null; cerrarHojas(); $("#barra").innerHTML = "";
   $("#app").innerHTML = `<div class="login"><form id="fe"><img src="icon-192.png" alt=""><h1>Fotos</h1><p>Entrá con la clave del stock</p>
     <input type="text" name="usuario" value="fotos" autocomplete="username" hidden>
     <div class="clave"><input id="clave" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="current-password" placeholder="Clave" aria-label="Clave" required><button type="button" class="ico" data-a="verclave" aria-label="Ver la clave">${ic("ojo")}</button></div>
-    <button class="b a x">Entrar</button><div class="err" role="alert">${esc(err)}</div></form></div>`;
+    <button class="b a x">Entrar</button><div class="err" role="alert">${esc(err)}</div></form>${btnInstalar()}</div>`;
   $("#fe").onsubmit = async e => {
     e.preventDefault(); const b = $("#fe .b"), clave = $("#clave").value; b.disabled = true; b.textContent = "Entrando…"; $("#fe .err").textContent = "";
     try { const d = await api("/entrar", { clave, equipo: navigator.userAgent.slice(0, 60) }, { unaVez: true }); LS.set("sesion", d.token); navigator.storage?.persist?.(); inicio(); }
@@ -177,7 +195,7 @@ async function inicio() {
   S.art = S.full = null; S.k = ""; S.color = ""; S.gen++;
   if (!S.arts.length) S.arts = LS.get("arts", []);
   $("#app").innerHTML = `<header class="cab"><div class="fila"><h1>Fotos</h1>${btnCambios()}<button class="ico" data-a="salir" aria-label="Salir">${ic("salir")}</button></div>
-    <div class="buscar">${ic("lupa")}<input id="q" type="search" placeholder="Buscar artículo" aria-label="Buscar artículo" autocomplete="off" enterkeyhint="search" value="${esc(S.q)}"><button class="ico" data-a="borrarq" aria-label="Borrar" hidden>${ic("x")}</button></div></header><main id="res"></main>`;
+    <div class="buscar">${ic("lupa")}<input id="q" type="search" placeholder="Buscar artículo" aria-label="Buscar artículo" autocomplete="off" enterkeyhint="search" value="${esc(S.q)}"><button class="ico" data-a="borrarq" aria-label="Borrar" hidden>${ic("x")}</button></div></header><div class="cinst">${btnInstalar()}</div><main id="res"></main>`;
   $("#q").oninput = e => { S.q = e.target.value; pintarLista(); }; $("#q").onkeydown = e => { if (e.key === "Enter") $("#res .art")?.click(); };
   pintarLista(); pintarBarra();
   if (Date.now() - (S.tArts || 0) > 300000) try { const d = await api("/articulos"); S.tArts = Date.now(); if (d.arts.length) { S.arts = d.arts; LS.set("arts", d.arts); } if (!S.art) pintarLista(); } catch (e) { if (LS.get("sesion")) avisar(e.message, "m"); }
@@ -512,6 +530,7 @@ document.addEventListener("pointercancel", e => { if (D && e.pointerId === D.id)
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-a]"); if (!b) return; if (Date.now() < _noClic) return e.preventDefault();
   const a = b.dataset.a, g = G.get(b.closest(".card")?.dataset.g);
+  if (a === "instalar") return instalar();
   if (a === "abrir") abrir(b.dataset.k); else if (a === "volver" || a === "cerrar") history.back(); else if (a === "color") verColor(b.dataset.c);
   else if (a === "foto") verFoto(g, b.dataset.p); else if (a === "agregar") agregar(g); else if (a === "copiar") elegirCopiar(g);
   else if (a === "descartar") { paso(); cambiar(g, g.orig); } else if (a === "igualar") pedirIgualar(g);
