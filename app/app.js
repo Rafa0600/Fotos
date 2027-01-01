@@ -12,7 +12,7 @@ const plural = (n, u, v) => `${n} ${n === 1 ? u : v}`;
 const mil = n => Number(n || 0).toLocaleString("es-AR");
 const TRAZO = { volver: "M15 5l-7 7 7 7", lupa: "M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4", x: "M6 6l12 12M18 6L6 18", mas: "M12 5v14M5 12h14", campana: "M6 16V11a6 6 0 0112 0v5l2 2H4zM10 21h4",
   girar: "M20 11a8 8 0 10-2 6M20 5v6h-6", atras: "M9 7L4 12l5 5M4 12h10a5 5 0 015 5v1", ojo: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z", basura: "M5 7h14M10 4h4M7 7l1 13h8l1-13",
-  estrella: "M12 4l2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.7l5.6-.7z", grilla: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", izq: "M15 6l-6 6 6 6", der: "M9 6l6 6-6 6", igual: "M5 9.5h14M5 14.5h14", copiar: "M8 8h11v12H8zM5 16V4h11", tel: "M12 16V5M8 9l4-4 4 4M5 15v4h14v-4", link: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5", salir: "M14 4H5v16h9M10 12h10M17 9l3 3-3 3" };
+  estrella: "M12 4l2.4 5 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.7l5.6-.7z", grilla: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", izq: "M15 6l-6 6 6 6", der: "M9 6l6 6-6 6", igual: "M5 9.5h14M5 14.5h14", copiar: "M8 8h11v12H8zM5 16V4h11", tel: "M12 16V5M8 9l4-4 4 4M5 15v4h14v-4", elegir: "M4 6a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2zM8.5 12l2.5 2.5 4.5-5", link: "M14 5h5v5M19 5l-8 8M17 14v5H5V7h5", salir: "M14 4H5v16h9M10 12h10M17 9l3 3-3 3" };
 const ic = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${TRAZO[n]}"/></svg>`;
 const limpio = p => p.replace(/^COPIA:/, "");
 const TN = "Tienda Nube", tope = c => c === TN ? 30 : 12, esTN = p => limpio(p).startsWith("TN-");
@@ -44,9 +44,11 @@ async function api(ruta, body, opt = {}) {
 }
 async function tandas(cosas, n, fn) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, cosas.length) }, async () => { while (i < cosas.length) await fn(cosas[i++]); })); }
 
-function avisar(t, tipo = "") {
-  const d = document.createElement("div"); d.className = "avi " + tipo; d.textContent = t; const c = $("#avisos");
-  d.onclick = () => d.remove(); c.replaceChildren(d); setTimeout(() => d.remove(), tipo === "m" ? 6500 : 3200);
+/** deshacer: agrega el botón que vuelve atrás ESE paso (si después se hizo otro cambio, ya no corresponde y no hace nada). */
+function avisar(t, tipo = "", deshacer) {
+  const d = document.createElement("div"), s = document.createElement("span"); d.className = "avi " + tipo; s.textContent = t; d.append(s); const c = $("#avisos");
+  if (deshacer) { const b = document.createElement("button"), p = S.pasos.at(-1), n = S.nPaso; b.textContent = "Deshacer"; d.append(b); b.onclick = () => { if (S.nPaso === n && S.pasos.at(-1) === p) volverPaso(); else avisar("Hiciste otro cambio después. Usá la flechita de abajo."); }; }
+  d.onclick = () => d.remove(); c.replaceChildren(d); setTimeout(() => d.remove(), deshacer ? 7000 : tipo === "m" ? 6500 : 3200);
 }
 
 // ── reglas (las mismas del programa de la PC) ──
@@ -87,8 +89,9 @@ function ponerFotos(g, f) {
 }
 const ubicar = (l, f, pos) => { const r = l.filter(x => x !== f); if (pos == null || pos >= r.length) r.push(f); else r.splice(pos, 0, f); return r; };
 function paraCuenta(p, cta) { p = limpio(p); if (cta === TN) return p; const c = S.copias[cta + "|" + p]; if (c) return c; if (esTN(p)) throw new Error("Esa foto de la tienda todavía no se pasó a Mercado Libre. Probá de nuevo."); const d = S.dueno[p]; return !d || d === cta ? p : "COPIA:" + p; }
-const paso = () => { S.pasos.push(JSON.stringify([...S.pend])); if (S.pasos.length > 30) S.pasos.shift(); };
-function guardarPend() { LS.set("pend", [...S.pend]); LS.set("copias", S.copias); guardarSrc(); pintarBarra(); }
+const paso = () => { S.nPaso = (S.nPaso || 0) + 1; S.pasos.push(JSON.stringify([...S.pend])); if (S.pasos.length > 30) S.pasos.shift(); };
+function volverPaso() { S.nPaso = (S.nPaso || 0) + 1; S.pend = new Map(JSON.parse(S.pasos.pop() || "[]")); pintarMuro(); guardarPend(); pintarCols(); }
+function guardarPend() { LS.set("pend", [...S.pend]); LS.set("copias", S.copias); guardarSrc(); pintarBarra(); if (!S.art && $("#res")) pintarLista(); }
 /** De las fotos de la tienda que están sin guardar o copiadas se recuerda la dirección (el número solo no alcanza). */
 function guardarSrc() { const o = {}; for (const p of [...[...S.pend.values()].flatMap(d => [...d.fotos, ...d.orig]), ...S.porta.map(x => x.p)]) if (S.src[p]) o[p] = S.src[p]; LS.set("src", o); }
 const tam = (u, t) => String(u || "").replace(/-\d+-\d+(\.\w+)$/, `-${t}$1`);
@@ -195,25 +198,34 @@ async function inicio() {
   S.art = S.full = null; S.k = ""; S.color = ""; S.gen++;
   if (!S.arts.length) S.arts = LS.get("arts", []);
   $("#app").innerHTML = `<header class="cab"><div class="fila"><h1>Fotos</h1>${btnCambios()}<button class="ico" data-a="salir" aria-label="Salir">${ic("salir")}</button></div>
-    <div class="buscar">${ic("lupa")}<input id="q" type="search" placeholder="Buscar artículo" aria-label="Buscar artículo" autocomplete="off" enterkeyhint="search" value="${esc(S.q)}"><button class="ico" data-a="borrarq" aria-label="Borrar" hidden>${ic("x")}</button></div></header><div class="cinst">${btnInstalar()}</div><main id="res"></main>`;
+    <div class="buscar">${ic("lupa")}<input id="q" type="search" placeholder="Buscar artículo" aria-label="Buscar artículo" autocomplete="off" enterkeyhint="search" value="${esc(S.q)}"><span class="cuan" id="cuan" aria-live="polite"></span><button class="ico" data-a="borrarq" aria-label="Borrar" hidden>${ic("x")}</button></div></header><div class="cinst">${btnInstalar()}</div><main id="res"></main>`;
   $("#q").oninput = e => { S.q = e.target.value; pintarLista(); }; $("#q").onkeydown = e => { if (e.key === "Enter") $("#res .art")?.click(); };
   pintarLista(); pintarBarra();
   if (Date.now() - (S.tArts || 0) > 300000) try { const d = await api("/articulos"); S.tArts = Date.now(); if (d.arts.length) { S.arts = d.arts; LS.set("arts", d.arts); } if (!S.art) pintarLista(); } catch (e) { if (LS.get("sesion")) avisar(e.message, "m"); }
 }
 function pintarLista() {
   const r = $("#res"); if (!r) return; const q = norm(S.q).split(" ").filter(Boolean); $(".buscar [data-a=borrarq]").hidden = !S.q;
-  const fila = a => `<button class="art" data-a="abrir" data-k="${esc(a[0])}">${a[3] ? `<img class="ph" loading="lazy" alt="" src="${a[3].startsWith("https:") ? esc(tam(a[3], "100-0")) : `https://http2.mlstatic.com/D_NQ_NP_${a[3]}-T.webp`}">` : `<span class="ph"></span>`}<b>${esc(a[1])}</b><span>${mil(a[2])}</span></button>`;
-  const l = S.arts.filter(a => q.every(p => a[0].includes(p))), rec = q.length ? [] : LS.get("rec", []).map(k => S.arts.find(a => a[0] === k)).filter(Boolean).slice(0, 5);
-  r.innerHTML = !S.arts.length ? `<div class="hueso"></div><p class="nada">Preparando la lista de artículos…</p>` : !l.length ? `<p class="nada">No hay artículos con “${esc(S.q)}”</p>` :
-    (rec.length ? `<h2>Últimos que abriste</h2><div class="lista">${rec.map(fila).join("")}</div><h2>Todos, por stock</h2>` : "") + `<div class="lista">${l.slice(0, 400).map(fila).join("")}</div>`;
+  const sin = new Map(); for (const d of S.pend.values()) sin.set(d.articulo, (sin.get(d.articulo) || 0) + 1);
+  const fila = a => { const n = sin.get(a[1]); return `<button class="art" data-a="abrir" data-k="${esc(a[0])}">${a[3] ? `<img class="ph" loading="lazy" alt="" src="${a[3].startsWith("https:") ? esc(tam(a[3], "240-0")) : `https://http2.mlstatic.com/D_NQ_NP_${a[3]}-V.webp`}">` : `<span class="ph"></span>`}<span class="tx"><b>${resaltar(a[1], q)}</b><small>${a[2] > 0 ? mil(a[2]) + " en stock" : "Sin stock"}</small></span>${n ? `<span class="pen">${n} sin guardar</span>` : ""}${ic("der")}</button>`; };
+  const l = S.arts.filter(a => q.every(p => a[0].includes(p))), con = q.length ? [] : S.arts.filter(a => sin.has(a[1])), rec = q.length ? [] : LS.get("rec", []).map(k => S.arts.find(a => a[0] === k)).filter(a => a && !con.includes(a)).slice(0, 5);
+  $("#cuan").textContent = q.length && l.length ? plural(l.length, "artículo", "artículos") : "";
+  r.innerHTML = !S.arts.length ? `<div class="lista">${'<div class="art hu"><span class="ph"></span><span class="tx"><i></i><i></i></span></div>'.repeat(8)}</div><p class="nota cen">Preparando la lista de artículos…</p>` : !l.length ? `<div class="nada"><p><b>No hay artículos con “${esc(S.q)}”</b><br>Probá con menos letras o una sola palabra.</p><button class="b" data-a="borrarq">Borrar la búsqueda</button></div>` :
+    (con.length ? `<h2>Con cambios sin guardar</h2><div class="lista">${con.map(fila).join("")}</div>` : "") + (rec.length ? `<h2>Últimos que abriste</h2><div class="lista">${rec.map(fila).join("")}</div>` : "") + (con.length || rec.length ? `<h2>Todos, por stock</h2>` : "") + `<div class="lista">${l.slice(0, 400).map(fila).join("")}</div>`;
 }
+/** Marca en el nombre las letras buscadas (sin importar acentos). */
+function resaltar(t, q) {
+  const s = [...t], k = s.map(norm1), on = s.map(() => false), j = k.join("");
+  if (j.length === s.length) for (const p of q) for (let i = j.indexOf(p); i >= 0; i = j.indexOf(p, i + p.length)) on.fill(true, i, i + p.length);
+  return s.map((c, i) => (on[i] && !on[i - 1] ? "<mark>" : "") + esc(c) + (on[i] && !on[i + 1] ? "</mark>" : "")).join("");
+}
+const norm1 = c => c.normalize("NFKD").replace(/[^\x00-\x7f]/g, "").toLowerCase() || " ";
 const btnCambios = () => `<button class="ico punto" data-a="cambios" aria-label="Cambios mandados">${ic("campana")}<i id="nc" hidden></i></button>`;
 
 async function abrir(k, nav = true) {
   ++S.gen; const ab = S.abre = (S.abre || 0) + 1, sigue = () => S.abre === ab && S.k === k; S.k = k; S.color = ""; S.art = S.full = null; S.pasos = [];
   const n = S.arts.find(a => a[0] === k)?.[1] || k;
   if (nav) history.pushState({ art: k }, "");
-  $("#app").innerHTML = `<header class="cab"><div class="fila"><button class="ico" data-a="volver" aria-label="Volver">${ic("volver")}</button><h1><span id="nom">${esc(n)}</span></h1>${btnCambios()}<button class="ico" data-a="releer" aria-label="Actualizar">${ic("girar")}</button></div><div class="cols" id="cols"></div></header><div class="ver" id="ver"></div><main id="muro"><div class="hueso"></div><div class="hueso"></div></main>`;
+  $("#app").innerHTML = `<header class="cab"><div class="fila"><button class="ico" data-a="volver" aria-label="Volver">${ic("volver")}</button><h1><span id="nom">${esc(n)}</span></h1>${btnCambios()}<button class="ico" data-a="releer" aria-label="Actualizar">${ic("girar")}</button></div><div class="cfila"><button class="tcol" data-a="vercolores" id="tcol" hidden></button><div class="cols" id="cols"></div></div></header><div class="ver" id="ver"></div><main id="muro">${huecos(3)}</main>`;
   scrollTo(0, 0); pintarBarra(); pintarVer();
   const pintar = a => { if (!sigue()) return; const antes = S.art; S.full = a; S.art = filtrar(a); if (!antes) { const cs = coloresDe(a); verColor(cs[0]?.[0] || "*"); } else pintarCols(); };
   const [gua] = await DB.leer("arts", [k]); if (gua) pintar(gua);
@@ -231,7 +243,15 @@ function pintarCols() {
   const c = $("#cols"); if (!c || !S.art) return; const x = c.scrollLeft, con = new Set([...S.pend.values()].filter(d => d.articulo === S.art.nombre).map(d => norm(d.color)));
   const port = {}; for (const [col] of coloresDe(S.art)) port[col] = gruposDe(S.art, col).map(g => fotosDe(g)[0]).find(Boolean);
   c.innerHTML = coloresDe(S.art).map(([n, st]) => `<button class="col ${n === S.color ? "on" : ""} ${con.has(norm(n)) ? "p" : ""}" data-a="color" data-c="${esc(n)}">${port[n] ? `<img alt="" loading="lazy" src="${mini(port[n])}">` : `<span class="ph"></span>`}${esc(n)} <small>${mil(st)}</small></button>`).join("") + `<button class="col t ${S.color === "*" ? "on" : ""}" data-a="color" data-c="*">Todos juntos</button>`;
-  c.scrollLeft = x;
+  c.scrollLeft = x; const n = coloresDe(S.art).length, t = $("#tcol"); t.hidden = n < 4; t.setAttribute("aria-label", `Ver los ${n} colores juntos`); t.innerHTML = `${ic("grilla")}<span>${n}</span>`;
+}
+/** Todos los colores en una sola pantalla, con foto grande y buscador. */
+function elegirColor() {
+  const con = new Set([...S.pend.values()].filter(d => d.articulo === S.art.nombre).map(d => norm(d.color))), cs = coloresDe(S.art).map(([n, st]) => [n, st, gruposDe(S.art, n).map(g => fotosDe(g)[0]).find(Boolean)]);
+  const v = hoja(`${cabHoja(plural(cs.length, "color", "colores"), "Ordenados por stock.")}${cs.length > 9 ? `<div class="buscar">${ic("lupa")}<input id="qc" type="search" placeholder="Buscar color" aria-label="Buscar color" autocomplete="off"></div>` : ""}<div class="cgrid" id="cg"></div><div class="fin"><button class="b x" data-cl="*">Ver todos juntos</button></div>`);
+  const dib = () => { const q = norm($("#qc", v)?.value || ""), l = cs.filter(x => norm(x[0]).includes(q)); $("#cg", v).innerHTML = l.map(([n, st, p]) => `<button class="cg ${n === S.color ? "on" : ""}" data-cl="${esc(n)}">${p ? `<img alt="" loading="lazy" src="${esc(mini(p))}">` : `<span class="ph"></span>`}<b>${esc(n)}</b><small>${st > 0 ? mil(st) + " en stock" : "Sin stock"}</small>${con.has(norm(n)) ? `<span class="pen">Sin guardar</span>` : ""}</button>`).join("") || `<p class="nada">No hay ningún color con ese nombre.</p>`; }; dib();
+  if ($("#qc", v)) $("#qc", v).oninput = dib; $(".cg.on", v)?.scrollIntoView({ block: "nearest" });
+  v.addEventListener("click", async e => { const b = e.target.closest("[data-cl]"); if (b) { await cerrar(); verColor(b.dataset.cl); } });
 }
 /** Muestra un color ("*" = todos): enseguida lo que ya se tenía, y después lo controla con ML. */
 async function verColor(c, quieto) {
@@ -239,8 +259,8 @@ async function verColor(c, quieto) {
   const cache = await DB.leer("items", pares.filter(([, m]) => !S.items.has(m)).map(x => x[1])); if (!vig()) return;
   pares.filter(([, m]) => !S.items.has(m)).forEach(([cta, m], i) => cache[i] && meter(cta, cache[i], cache[i].t));
   pintarCols(); if (!quieto) { $("#cols .on")?.scrollIntoView({ inline: "center", block: "nearest" }); scrollTo(0, 0); }
-  const hay = pares.every(([, m]) => S.items.has(m)); if (hay || quieto) pintarMuro(); else $("#muro").innerHTML = `<p class="nada" id="av">Buscando las fotos…</p><div class="hueso"></div><div class="hueso"></div>`;
-  const antes = huellaMuro(), r = await traer(pares, quieto ? 0 : c === "*" ? 600000 : 90000, (n, t) => { const a = $("#av"); if (a && t > 20) a.textContent = `Buscando las fotos… ${n} de ${t}`; });
+  const hay = pares.every(([, m]) => S.items.has(m)); if (hay || quieto) pintarMuro(); else $("#muro").innerHTML = `<div class="busca"><span id="av">Buscando las fotos…</span><progress id="avp"></progress></div>${huecos(3)}`;
+  const antes = huellaMuro(), r = await traer(pares, quieto ? 0 : c === "*" ? 600000 : 90000, (n, t) => { const a = $("#av"); if (a && t > 20) { a.textContent = `Buscando las fotos… ${n} de ${t}`; const p = $("#avp"); p.max = t; p.value = n; } });
   if (!vig()) return;
   if (!hay || huellaMuro() !== antes) { if (S.arr) S.luego = true; else pintarMuro(); }
   pintarCols();
@@ -277,10 +297,12 @@ function tarjeta(g) {
   const est = g.cola ? `<span class="est g">Guardando…</span>` : f.length > max ? `<span class="est m">Hasta ${max} fotos: sacá ${f.length - max}</span>` : p && !f.length ? `<span class="est m">Tiene que quedar al menos una foto</span>` : p ? `<span class="est">Sin guardar</span>` : "";
   const cs = tn ? [...new Set((S.full.pubs.find(x => x.rep === g.rep)?.mla2skus[g.rep] || []).map(k => S.full.colores[k]).filter(Boolean))] : [];
   const url = tn ? /^https:\/\/www\.mikra\.com\.ar\//.test(g.url || "") ? g.url : "https://www.mikra.com.ar/" : `https://articulo.mercadolibre.com.ar/MLA-${g.rep.slice(3)}`;
-  return `<section class="card ${p ? "p" : ""}" data-g="${esc(g.clave)}"><div class="enc"><div><div class="n">${chapa(g.cuenta)}${nombreDe(g)}</div><div class="ta">${g.talles ? "Talle " + esc(g.talles) : "Sin talle"}${est}</div>${cs.length > 1 ? `<div class="n">Mismas fotos para: ${esc(cs.join(", "))}</div>` : ""}</div>
-    ${g.cola || !f.length ? "" : `<button class="ico su" data-a="agregar" title="Agregar o pegar fotos" aria-label="Agregar o pegar fotos">${ic("mas")}</button><button class="ico n" data-a="igualar" title="Poner estas mismas fotos en las demás de ${esc(g.color)}" aria-label="Igualar las demás publicaciones de ${esc(g.color)}">${ic("igual")}</button>`}${f.length ? `<button class="ico n" data-a="copiar" title="Copiar fotos" aria-label="Copiar fotos de esta publicación">${ic("copiar")}</button>` : ""}${p ? `<button class="ico" data-a="descartar" aria-label="Descartar cambios de esta publicación">${ic("atras")}</button>` : `<a class="ico n" href="${esc(url)}" target="_blank" rel="noopener" aria-label="Ver en ${tn ? "la tienda" : "Mercado Libre"}">${ic("link")}</a>`}</div>
-    <div class="grid">${f.map((x, i) => `<button class="foto ${g.orig.includes(x) ? "" : "nu"}" data-a="foto" data-p="${esc(x)}" aria-label="Foto ${i + 1}"><img alt="" loading="lazy" draggable="false" src="${esc(mini(x))}"><i>${i + 1}</i></button>`).join("")}${'<div class="foto sube"></div>'.repeat(sub)}${g.cola || f.length || sub ? "" : `<button class="foto mas" data-a="agregar" aria-label="Agregar o pegar fotos">${ic("mas")}${S.porta.length ? "Pegar" : "Agregar"}</button>`}</div></section>`;
+  return `<section class="card ${p ? "p" : ""}" data-g="${esc(g.clave)}"><div class="enc"><div><div class="n">${chapa(g.cuenta)}${nombreDe(g)}</div><div class="ta">${g.talles ? "Talle " + esc(g.talles) : "Sin talle"}<span class="cnt ${f.length >= max ? "ll" : ""}" title="${f.length} de ${max} fotos" aria-label="${f.length} de ${max} fotos">${f.length}/${max}</span>${est}</div>${cs.length > 1 ? `<div class="n">Mismas fotos para: ${esc(cs.join(", "))}</div>` : ""}</div>
+    ${g.cola || !f.length ? "" : `<button class="ico su" data-a="agregar" title="Agregar o pegar fotos" aria-label="Agregar o pegar fotos">${ic("mas")}<span>Agregar</span></button><button class="ico n" data-a="igualar" title="Poner estas mismas fotos en las demás de ${esc(g.color)}" aria-label="Igualar las demás publicaciones de ${esc(g.color)}">${ic("igual")}<span>Igualar</span></button>`}${f.length ? `<button class="ico n" data-a="copiar" title="Elegir fotos para copiar o sacar" aria-label="Elegir fotos para copiar o sacar">${ic("elegir")}<span>Elegir</span></button>` : ""}${p ? `<button class="ico" data-a="descartar" aria-label="Descartar cambios de esta publicación">${ic("atras")}<span>Deshacer</span></button>` : `<a class="ico n" href="${esc(url)}" target="_blank" rel="noopener" aria-label="Ver en ${tn ? "la tienda" : "Mercado Libre"}">${ic("link")}<span>Abrir</span></a>`}</div>
+    <div class="grid">${f.map((x, i) => `<button class="foto ${g.orig.includes(x) ? "" : "nu"}" data-a="foto" data-p="${esc(x)}" aria-label="Foto ${i + 1}"><img alt="" loading="lazy" draggable="false" src="${esc(mini(x))}"><i>${nro(i)}</i></button>`).join("")}${'<div class="foto sube"></div>'.repeat(sub)}${g.cola || f.length || sub ? "" : `<button class="foto mas" data-a="agregar" aria-label="Agregar o pegar fotos">${ic("mas")}${S.porta.length ? "Pegar" : "Agregar"}</button>`}</div></section>`;
 }
+const nro = i => i ? i + 1 : "Portada";
+const huecos = n => `<div class="card hu"><div class="enc"><div><i></i><i></i></div></div><div class="grid">${'<span class="foto"></span>'.repeat(5)}</div></div>`.repeat(n);
 const tarjetaDe = c => $$(".card").find(e => e.dataset.g === c);
 function repintar(g) { const e = tarjetaDe(g.clave); if (e) { const t = document.createElement("template"); t.innerHTML = tarjeta(g); e.replaceWith(t.content.firstChild); } }
 function pintarBarra() {
@@ -307,15 +329,19 @@ function verFoto(g, p) {
   let que = "color";
   const dib = () => { const f = fotosDe(g), i = f.indexOf(p); if (i < 0) { history.back(); return; }
     const op = [["color", `Todo ${esc(g.color)}`], ...(g.cuenta === TN ? [] : [["pub", "Toda esta publicación"]]), ["todo", "Todo el artículo"]];
-    $(".hoja", v).innerHTML = `${cabHoja(`Foto ${i + 1} de ${f.length}`, `${g.cuenta} · ${esc(g.color)}${g.talles ? " · Talle " + esc(g.talles) : ""}`)}<img class="gran" alt="" src="${esc(grande(p))}">` + (g.cola ? `<p class="nada">Se está guardando. En unos segundos la podés cambiar.</p>` :
-      `<div class="tres cinco"><button data-m="0" ${i ? "" : "disabled"}>${ic("estrella")}Portada</button><button data-m="${i - 1}" ${i ? "" : "disabled"}>${ic("izq")}Antes</button><button data-m="${i + 1}" ${i < f.length - 1 ? "" : "disabled"}>${ic("der")}Después</button><button data-m="c">${ic("copiar")}Copiar</button><button class="r" data-m="x">${ic("basura")}Sacar</button></div>` +
-      `<div class="pon"><b>Ponerla también en</b><div class="seg ${op.length > 2 ? "s3" : ""}">${op.map(([k, t]) => `<button data-que="${k}" class="${k === que ? "on" : ""}">${t}</button>`).join("")}</div><div class="cu">${[["1ª", 0], ["2ª", 1], ["3ª", 2], ["Última", ""]].map(([n, x]) => `<button class="b" data-pon data-v="${x}">${n}</button>`).join("")}</div>${S.ver === "todo" ? "" : `<small>Solo en ${S.ver === "tn" ? "Tienda Nube" : "Mercado Libre"}, que es lo que estás viendo.</small>`}</div>`); };
+    $(".hoja", v).innerHTML = `${cabHoja(`Foto ${i + 1} de ${f.length}`, `${g.cuenta} · ${esc(g.color)}${g.talles ? " · Talle " + esc(g.talles) : ""}`)}<div class="visor"><img class="gran" alt="Foto ${i + 1}" draggable="false" src="${esc(grande(p))}">${i ? `<button class="ir a" data-ir="${i - 1}" aria-label="Ver la foto anterior">${ic("izq")}</button>` : ""}${i < f.length - 1 ? `<button class="ir s" data-ir="${i + 1}" aria-label="Ver la foto siguiente">${ic("der")}</button>` : ""}</div>${f.length > 1 ? `<div class="tira vis">${f.map((x, k) => `<button data-ir="${k}" class="${x === p ? "on" : ""}" aria-label="Ver la foto ${k + 1}"><img alt="" src="${esc(mini(x))}"></button>`).join("")}</div>` : ""}` + (g.cola ? `<p class="nada">Se está guardando. En unos segundos la podés cambiar.</p>` :
+      `<div class="tres cinco"><button data-m="0" ${i ? "" : "disabled"}>${ic("estrella")}Portada</button><button data-m="${i - 1}" ${i ? "" : "disabled"}>${ic("izq")}Mover antes</button><button data-m="${i + 1}" ${i < f.length - 1 ? "" : "disabled"}>${ic("der")}Mover después</button><button data-m="c">${ic("copiar")}Copiar</button><button class="r" data-m="x">${ic("basura")}Sacar</button></div>` +
+      `<div class="pon"><b>Ponerla también en</b><div class="seg ${op.length > 2 ? "s3" : ""}">${op.map(([k, t]) => `<button data-que="${k}" class="${k === que ? "on" : ""}">${t}</button>`).join("")}</div><div class="cu">${[["1ª", 0], ["2ª", 1], ["3ª", 2], ["Última", ""]].map(([n, x]) => `<button class="b" data-pon data-v="${x}">${n}</button>`).join("")}</div>${S.ver === "todo" ? "" : `<small>Solo en ${S.ver === "tn" ? "Tienda Nube" : "Mercado Libre"}, que es lo que estás viendo.</small>`}</div>`); const t = $(".vis", v), o = $(".vis .on", v); if (o) t.scrollLeft = o.offsetLeft - t.clientWidth / 2 + o.offsetWidth / 2; };
   const v = hoja(""); dib();
+  const irA = k => { const f = fotosDe(g); if (k >= 0 && k < f.length && f[k] !== p) { p = f[k]; dib(); } }; let tx = null, ty = 0;
+  v.addEventListener("touchstart", e => { const t = e.touches; tx = t.length === 1 && e.target.closest(".visor") ? t[0].clientX : null; ty = t[0].clientY; }, { passive: true });
+  v.addEventListener("touchend", e => { if (tx === null) return; const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty; tx = null; if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) irA(fotosDe(g).indexOf(p) + (dx < 0 ? 1 : -1)); });
+  v.irA = d => irA(fotosDe(g).indexOf(p) + d);
   v.addEventListener("click", async e => {
-    const m = e.target.closest("[data-m]"), q = e.target.closest("[data-pon]"), w = e.target.closest("[data-que]");
+    const m = e.target.closest("[data-m]"), q = e.target.closest("[data-pon]"), w = e.target.closest("[data-que]"), ir = e.target.closest("[data-ir]"); if (ir) return irA(+ir.dataset.ir);
     if (w) { que = w.dataset.que; $$("[data-que]", v).forEach(b => b.classList.toggle("on", b === w)); }
     if (m?.dataset.m === "c") { await cerrar(); copiar(g, [p]); return; }
-    if (m) { const f = [...fotosDe(g)], i = f.indexOf(p); paso(); if (m.dataset.m === "x") f.splice(i, 1); else { f.splice(i, 1); f.splice(+m.dataset.m, 0, p); } cambiar(g, f); if (m.dataset.m === "x") history.back(); else dib(); }
+    if (m) { const f = [...fotosDe(g)], i = f.indexOf(p); paso(); if (m.dataset.m === "x") f.splice(i, 1); else { f.splice(i, 1); f.splice(+m.dataset.m, 0, p); } cambiar(g, f); if (m.dataset.m === "x") { history.back(); avisar("Foto sacada. Falta Guardar.", "", true); } else dib(); }
     if (q) { const pos = q.dataset.v === "" ? null : +q.dataset.v; await cerrar(); ponerEn(g, p, pos, que); }
   });
 }
@@ -343,7 +369,7 @@ async function ponerEn(g, ps, pos, que, pegar) {
       if (igualL(nu, f)) { ya++; continue; } if (nu.length > tope(x.cuenta)) { llenos++; continue; } ponerFotos(x, nu); n++;
     }
     if (!n) S.pasos.pop(); pintarMuro(); guardarPend(); pintarCols(); const una = ps.length === 1;
-    avisar((n ? (que === "aca" ? "Listo." : `${una ? "Puesta" : "Puestas"} en ${plural(n, "grupo", "grupos")}.`) + " Falta Guardar." : llenos || cola ? "" : una ? "Ya estaba." : "Ya estaban.") + (llenos ? ` ${que === "aca" ? "No entran" : `En ${llenos} no entran`}: el máximo es ${que === "aca" ? tope(g.cuenta) : 12} fotos.` : "") + (cola ? (que === "aca" ? " Se está guardando: esperá unos segundos." : ` ${cola} se están guardando.`) : "") + (mal ? ` ${plural(mal, "foto no se pudo", "fotos no se pudieron")} comparar: fijate que no quede repetida.` : ""), n ? "v" : llenos ? "m" : "");
+    avisar((n ? (que === "aca" ? "Listo." : `${una ? "Puesta" : "Puestas"} en ${plural(n, "grupo", "grupos")}.`) + " Falta Guardar." : llenos || cola ? "" : una ? "Ya estaba." : "Ya estaban.") + (llenos ? ` ${que === "aca" ? "No entran" : `En ${llenos} no entran`}: el máximo es ${que === "aca" ? tope(g.cuenta) : 12} fotos.` : "") + (cola ? (que === "aca" ? " Se está guardando: esperá unos segundos." : ` ${cola} se están guardando.`) : "") + (mal ? ` ${plural(mal, "foto no se pudo", "fotos no se pudieron")} comparar: fijate que no quede repetida.` : ""), n ? "v" : llenos ? "m" : "", n > 0);
   } catch (e) { avisar(e.message, "m"); } finally { S.ocupado = false; }
 }
 /** Fotos de la tienda que van a publicaciones de Mercado Libre: se suben a las dos cuentas (una sola vez). No toca ninguna publicación. */
@@ -373,7 +399,7 @@ async function igualar(g, donde = "todo") {
     await aML(fotosDe(g), gs); if (S.k !== gen) return;
     paso(); let n = 0;
     for (const x of gs) { const f = fotosDe(x), nu = []; for (const p of fotosDe(g)) { const y = yaEsta(p, f.concat(x.orig)) || paraCuenta(p, x.cuenta); if (!nu.includes(y)) nu.push(y); } if (!igualL(nu, f)) { ponerFotos(x, nu); n++; } }
-    if (!n) S.pasos.pop(); pintarMuro(); guardarPend(); pintarCols(); avisar(n ? `Igualadas ${plural(n, "publicación", "publicaciones")}. Falta Guardar.` : "Ya estaban iguales", n ? "v" : "");
+    if (!n) S.pasos.pop(); pintarMuro(); guardarPend(); pintarCols(); avisar(n ? `Igualadas ${plural(n, "publicación", "publicaciones")}. Falta Guardar.` : "Ya estaban iguales", n ? "v" : "", n > 0);
   } catch (e) { avisar(e.message, "m"); } finally { S.ocupado = false; }
 }
 
@@ -393,15 +419,16 @@ const guardarPorta = () => { LS.set("porta", S.porta); guardarSrc(); };
 const cuadro = (p, k, n) => `<button class="foto el ${n ? "si" : ""}" data-e="${k}" aria-pressed="${!!n}" aria-label="Foto ${k + 1}"><img alt="" loading="lazy" draggable="false" src="${esc(mini(p))}">${n ? `<i>${n}</i>` : ""}</button>`;
 /** Marca y desmarca sin volver a dibujar las imágenes. */
 function marcar(v, sel) { $$("[data-e]", v).forEach(b => { const n = sel.indexOf(+b.dataset.e) + 1; b.classList.toggle("si", !!n); b.setAttribute("aria-pressed", !!n); let i = $("i", b); if (n) { if (!i) b.append(i = document.createElement("i")); i.textContent = n; } else i?.remove(); }); }
-/** Elegir cuáles copiar de una publicación. */
+/** Elegir una o varias fotos de una publicación, para copiarlas o sacarlas. */
 function elegirCopiar(g) {
   const f = fotosDe(g); let sel = f.length === 1 ? [0] : [];
-  const v = hoja(`${cabHoja("Copiar fotos", "Tocá las que querés copiar.")}<div class="grid">${f.map((p, i) => cuadro(p, i, 0)).join("")}</div><div class="fin"><button class="b" id="todas">Todas</button><button class="b a" id="ok"></button></div>`);
-  const ver = () => { marcar(v, sel); $("#ok", v).textContent = sel.length ? `Copiar ${sel.length}` : "Copiar"; $("#ok", v).disabled = !sel.length; $("#todas", v).textContent = sel.length === f.length ? "Ninguna" : "Todas"; }; ver();
+  const v = hoja(`${cabHoja("Elegir fotos", "Tocá las que querés copiar o sacar.")}<div class="grid">${f.map((p, i) => cuadro(p, i, 0)).join("")}</div><div class="fin"><button class="b" id="todas">Todas</button>${g.cola ? "" : `<button class="b r" id="quitar"></button>`}<button class="b a" id="ok"></button></div>`);
+  const ver = () => { marcar(v, sel); $("#ok", v).textContent = sel.length ? `Copiar ${sel.length}` : "Copiar"; $("#ok", v).disabled = !sel.length; $("#todas", v).textContent = sel.length === f.length ? "Ninguna" : "Todas"; const s = $("#quitar", v); if (s) { s.textContent = sel.length ? `Sacar ${sel.length}` : "Sacar"; s.disabled = !sel.length || sel.length === f.length; s.title = sel.length === f.length ? "Tiene que quedar al menos una foto" : ""; } $(".sub", v).textContent = sel.length === f.length && f.length > 1 ? "Para sacar, dejá al menos una sin elegir." : "Tocá las que querés copiar o sacar."; }; ver();
   v.addEventListener("click", async e => {
     const b = e.target.closest("[data-e]"); if (b) { const i = +b.dataset.e; sel = sel.includes(i) ? sel.filter(x => x !== i) : [...sel, i]; ver(); }
     if (e.target.closest("#todas")) { sel = sel.length === f.length ? [] : f.map((_, i) => i); ver(); }
     if (e.target.closest("#ok")) { const ps = sel.map(i => f[i]); await cerrar(); copiar(g, ps); }
+    if (e.target.closest("#quitar")) { const n = sel.length, fuera = new Set(sel.map(i => f[i])); await cerrar(); paso(); cambiar(g, fotosDe(g).filter(p => !fuera.has(p))); avisar(`${plural(n, "foto sacada", "fotos sacadas")}. Falta Guardar.`, "", true); }
   });
 }
 /** Agregar: subir del teléfono o pegar de las copiadas. */
@@ -448,13 +475,21 @@ $("#archivo").onchange = async e => {
 };
 
 // ── guardar ──
+/** Qué le cambia a una publicación, dicho en palabras. */
+function queCambia(d) {
+  const en = d.fotos.filter(p => !d.orig.includes(p)).length, sa = d.orig.filter(p => !d.fotos.includes(p)).length, r = [];
+  if (en) r.push([en === 1 ? "Entra 1 foto" : `Entran ${en} fotos`, "v"]); if (sa) r.push([sa === 1 ? "Sale 1 foto" : `Salen ${sa} fotos`, "r"]);
+  if (d.orig.length && d.fotos[0] !== d.orig[0]) r.push(["Cambia la portada", "a"]); else if (!igualL(d.fotos.filter(p => d.orig.includes(p)), d.orig.filter(p => d.fotos.includes(p)))) r.push(["Cambia el orden", "a"]);
+  return r;
+}
 function revisar() {
   const ds = [...S.pend.values()].filter(d => d.fotos.length && d.fotos.length <= tope(d.cuenta)), no = S.pend.size - ds.length; if (!ds.length) return avisar("Cada publicación tiene que quedar con al menos una foto (hasta 12 en Mercado Libre)", "m");
-  const f = (d, i) => `<label class="g2"><span class="l"><input type="checkbox" checked data-i="${i}"><span><b>${esc(d.color)}</b> · ${esc(d.articulo)}<br>${chapa(d.cuenta)}${nombreDe(d)} · Talle ${esc(d.talles)}</span></span>
+  const f = (d, i) => `<label class="g2"><span class="l"><input type="checkbox" checked data-i="${i}"><span><b>${esc(d.color)}</b><br>${chapa(d.cuenta)}${nombreDe(d)}${d.talles ? ` · Talle ${esc(d.talles)}` : ""}<span class="qs">${queCambia(d).map(([t, k]) => `<span class="q ${k}">${t}</span>`).join("")}</span></span></span>
     <span class="tira">${d.fotos.map(p => `<img alt="" loading="lazy" class="${d.orig.includes(p) ? "" : "nu"}" src="${esc(mini(p))}">`).join("")}${d.orig.filter(p => !d.fotos.includes(p)).map(p => `<img alt="" loading="lazy" class="sa" src="${esc(mini(p))}">`).join("")}</span></label>`;
-  const v = hoja(`${cabHoja("Así van a quedar", `Borde verde: foto que entra. Rojo: foto que sale.${no ? ` ${no} quedan afuera por la cantidad de fotos.` : ""}`)}${ds.map(f).join("")}<button class="b r x" id="desc">Descartar todos los cambios</button><div class="fin"><button class="b v" id="ok"></button></div>`);
+  const arts = [...new Set(ds.map(d => d.articulo))];
+  const v = hoja(`${cabHoja("Así van a quedar", `Borde verde: foto que entra. Rojo: foto que sale.${no ? ` ${no} quedan afuera por la cantidad de fotos.` : ""}`)}${arts.map(a => { const n = ds.filter(d => d.articulo === a).length; return `<div class="tit2 ga"><b>${esc(a)}</b><span>${plural(n, "publicación", "publicaciones")}</span></div>` + ds.map((d, i) => d.articulo === a ? f(d, i) : "").join(""); }).join("")}<button class="b r x" id="desc">Descartar todos los cambios</button><div class="fin"><button class="b v" id="ok"></button></div>`);
   const cuenta = () => { const n = $$("input:checked", v).length; const c = new Set($$("input:checked", v).map(i => ds[+i.dataset.i].cuenta === TN ? "Tienda Nube" : "Mercado Libre")); $("#ok", v).textContent = `Guardar ${n}${c.size ? " en " + (c.size > 1 ? "ML y Tienda Nube" : [...c][0]) : ""}`; $("#ok", v).disabled = !n; }; cuenta(); v.onchange = cuenta;
-  $("#desc", v).onclick = async () => { await cerrar(); paso(); S.pend.clear(); if (S.art) { pintarMuro(); pintarCols(); } guardarPend(); avisar("Cambios descartados"); };
+  $("#desc", v).onclick = async () => { await cerrar(); paso(); S.pend.clear(); if (S.art) { pintarMuro(); pintarCols(); } guardarPend(); avisar("Cambios descartados", "", !!S.art); };
   $("#ok", v).onclick = async () => {
     const b = $("#ok", v), el = $$("input:checked", v).map(i => ds[+i.dataset.i]); b.disabled = true; b.textContent = "Mandando…"; const hechos = [];
     try {
@@ -509,7 +544,7 @@ function seguir() {
   if (mejor && mejor !== D.f && performance.now() - (D.ult || 0) > 130) {
     D.ult = performance.now(); const pos = new Map(ts.map(t => [t, t.getBoundingClientRect()]));
     if (ts.indexOf(mejor) > ts.indexOf(D.f)) mejor.after(D.f); else mejor.before(D.f);
-    const n = $$(".foto[data-p]", D.grid); n.forEach((t, i) => { t.querySelector("i").textContent = i + 1; const a = pos.get(t), z = t.getBoundingClientRect(); if (t !== D.f && (a.left !== z.left || a.top !== z.top)) t.animate([{ transform: `translate(${a.left - z.left}px,${a.top - z.top}px)` }, { transform: "none" }], { duration: 170, easing: "ease-out" }); });
+    const n = $$(".foto[data-p]", D.grid); n.forEach((t, i) => { t.querySelector("i").textContent = nro(i); const a = pos.get(t), z = t.getBoundingClientRect(); if (t !== D.f && (a.left !== z.left || a.top !== z.top)) t.animate([{ transform: `translate(${a.left - z.left}px,${a.top - z.top}px)` }, { transform: "none" }], { duration: 170, easing: "ease-out" }); });
   }
   D.raf = requestAnimationFrame(seguir);
 }
@@ -533,12 +568,12 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("[data-a]"); if (!b) return; if (Date.now() < _noClic) return e.preventDefault();
   const a = b.dataset.a, g = G.get(b.closest(".card")?.dataset.g);
   if (a === "instalar") return instalar();
-  if (a === "abrir") abrir(b.dataset.k); else if (a === "volver" || a === "cerrar") history.back(); else if (a === "color") verColor(b.dataset.c);
+  if (a === "abrir") abrir(b.dataset.k); else if (a === "volver" || a === "cerrar") history.back(); else if (a === "color") verColor(b.dataset.c); else if (a === "vercolores") elegirColor();
   else if (a === "foto") verFoto(g, b.dataset.p); else if (a === "agregar") agregar(g); else if (a === "copiar") elegirCopiar(g);
   else if (a === "descartar") { paso(); cambiar(g, g.orig); } else if (a === "igualar") pedirIgualar(g);
   else if (a === "ver") { if (S.ver === b.dataset.v) return; S.ver = b.dataset.v; LS.set("ver", S.ver); pintarVer(); if (S.full) { S.art = filtrar(S.full); const cs = coloresDe(S.art); verColor(S.color === "*" || cs.some(c => c[0] === S.color) ? S.color : cs[0]?.[0] || "*"); } }
   else if (a === "tam") { S.tam = S.tam >= 6 ? 4 : S.tam + 1; LS.set("tam", S.tam); pintarVer(); }
-  else if (a === "paso") { S.pend = new Map(JSON.parse(S.pasos.pop() || "[]")); pintarMuro(); guardarPend(); pintarCols(); } else if (a === "revisar") revisar();
+  else if (a === "paso") volverPaso(); else if (a === "revisar") revisar();
   else if (a === "releer") { avisar("Actualizando…"); const k = S.k; try { const d = await api("/articulo?k=" + encodeURIComponent(k)); DB.poner("arts", [[k, d.a]]); if (S.k === k) { S.full = d.a; S.art = filtrar(d.a); } } catch (x) { avisar(x.message, "m"); return; } if (S.k !== k) return; await verColor(S.color, true); avisar("Todo al día", "v"); }
   else if (a === "borrarq") { S.q = $("#q").value = ""; pintarLista(); $("#q").focus(); } else if (a === "verclave") { const c = $("#clave"); c.type = c.type === "password" ? "text" : "password"; }
   else if (a === "cambios") { hojaC = hoja(`${cabHoja("Cambios mandados", "Deshacer vuelve a las fotos que había antes de ese guardado.")}<div id="lc"></div>`, () => { hojaC = null; pintarBarra(); }); pintarCambios(); mirar(); }
@@ -547,7 +582,7 @@ document.addEventListener("click", async e => {
   else if (a === "salir") { if (await preguntar("¿Salir de la app?", S.pend.size ? "Lo que tenés sin guardar en este teléfono se pierde." : "Para volver a entrar vas a necesitar la clave.", "Salir", "r")) { try { await api("/salir", {}); } catch {} for (const k of ["sesion", "pend", "arts", "rec", "copias", "porta", "src"]) LS.del(k); S.pend.clear(); S.porta = []; S.arts = []; S.tArts = 0; S.items.clear(); DB.vaciar(); login(); } }
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && LS.get("sesion") && !S.arr) { mirar(); if (S.art && !pila.length) verColor(S.color, true); } });
-addEventListener("keydown", e => { if (e.key === "Escape" && pila.length) history.back(); if ((e.ctrlKey || e.metaKey) && e.key === "z" && S.pasos.length && !pila.length && e.target.tagName !== "INPUT") $("[data-a=paso]")?.click(); });
+addEventListener("keydown", e => { if (/^Arrow(Left|Right)$/.test(e.key) && e.target.tagName !== "INPUT") pila.at(-1)?.v.irA?.(e.key === "ArrowLeft" ? -1 : 1); if (e.key === "Escape" && pila.length) history.back(); if ((e.ctrlKey || e.metaKey) && e.key === "z" && S.pasos.length && !pila.length && e.target.tagName !== "INPUT") $("[data-a=paso]")?.click(); });
 
 // ── arranque ──
 S.pend = new Map(LS.get("pend", [])); S.copias = LS.get("copias", {}); S.porta = LS.get("porta", []); S.visto = LS.get("visto", 0); S.src = LS.get("src", {}); S.ver = LS.get("ver", "todo"); S.tam = [4, 5, 6].includes(LS.get("tam")) ? LS.get("tam") : 5;
