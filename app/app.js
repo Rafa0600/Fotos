@@ -197,7 +197,7 @@ function login(err = "") {
 async function inicio() {
   S.art = S.full = null; S.k = ""; S.color = ""; S.gen++;
   if (!S.arts.length) S.arts = LS.get("arts", []);
-  $("#app").innerHTML = `<header class="cab"><div class="fila"><h1>Fotos</h1>${btnCambios()}<button class="ico" data-a="salir" aria-label="Salir">${ic("salir")}</button></div>
+  $("#app").innerHTML = `<header class="cab"><div class="fila"><img src="icon-192.png" alt="" width="28" height="28" style="border-radius:7px;flex:none;vertical-align:middle;margin:0 6px"><h1>Fotos</h1>${btnCambios()}<button class="ico" data-a="salir" aria-label="Salir">${ic("salir")}</button></div>
     <div class="buscar">${ic("lupa")}<input id="q" type="search" placeholder="Buscar artículo" aria-label="Buscar artículo" autocomplete="off" enterkeyhint="search" value="${esc(S.q)}"><span class="cuan" id="cuan" aria-live="polite"></span><button class="ico" data-a="borrarq" aria-label="Borrar" hidden>${ic("x")}</button></div></header><div class="cinst">${btnInstalar()}</div><main id="res"></main>`;
   $("#q").oninput = e => { S.q = e.target.value; pintarLista(); }; $("#q").onkeydown = e => { if (e.key === "Enter") $("#res .art")?.click(); };
   pintarLista(); pintarBarra();
